@@ -75,8 +75,8 @@
     @media not (prefers-reduced-transparency: reduce) {
       .player {
         background: color-mix(in srgb, var(--surface) 82%, transparent);
-        backdrop-filter: blur(20px) saturate(1.6);
         -webkit-backdrop-filter: blur(20px) saturate(1.6);
+        backdrop-filter: blur(20px) saturate(1.6);
       }
     }
   }
