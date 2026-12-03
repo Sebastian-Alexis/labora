@@ -217,6 +217,41 @@ describe('session flow', () => {
     expect(dayStats(data.sprints, '2026-12-03')).toEqual({ sprints: 0, breaks: 0, focusedMs: 23 * MIN });
   });
 
+  it('counts a sprint ended within its last 10 minutes, with only the time actually focused', () => {
+    const data = focusing();
+    endFocus(data, NOON + 40 * MIN);
+    expect(data.sprints[0]).toMatchObject({ completed: true, focusedMs: 40 * MIN, endedAt: NOON + 40 * MIN });
+    expect(dayStats(data.sprints, TODAY).sprints).toBe(1);
+  });
+
+  it('does not count a sprint ended with more than 10 minutes left', () => {
+    const data = focusing();
+    endFocus(data, NOON + 39 * MIN);
+    expect(data.sprints[0]!.completed).toBe(false);
+  });
+
+  it('does not count a short sprint ended before its halfway point', () => {
+    const data = emptyData();
+    data.settings.focusMinutes = 15;
+    beginSession(data, null);
+    data.session!.goal = 'quick one';
+    advance(data, TODAY);
+    advance(data, TODAY);
+    startFocus(data, NOON);
+    endFocus(data, NOON + 6 * MIN);
+    expect(data.sprints[0]!.completed).toBe(false);
+  });
+
+  it('adds LIT sprint time to the day\'s focus time without counting it as a sprint', () => {
+    const data = focusing();
+    endFocus(data, NOON + 50 * MIN);
+    data.litSprints.push(
+      { id: 'a', day: TODAY, startedAt: NOON + 60 * MIN, endedAt: NOON + 72 * MIN, finished: [] },
+      { id: 'b', day: '2026-12-02', startedAt: 0, endedAt: 20 * MIN, finished: [] },
+    );
+    expect(dayStats(data.sprints, TODAY, data.litSprints)).toEqual({ sprints: 1, breaks: 0, focusedMs: 62 * MIN });
+  });
+
   it('does not count paused time as focus', () => {
     const data = focusing();
     togglePause(data, NOON + 10 * MIN);

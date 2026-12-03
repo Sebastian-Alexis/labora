@@ -50,7 +50,7 @@ export interface Sprint {
   focusedMs: number;
   startedAt: number;
   endedAt: number;
-  /** True only when the focus timer ran to zero. */
+  /** The sprint counts toward the daily goal: the timer ran out, or it was ended in its final stretch. */
   completed: boolean;
   debrief: Debrief | null;
   tookBreak: boolean;

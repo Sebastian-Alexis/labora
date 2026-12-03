@@ -7,7 +7,9 @@
 
   const today = $derived(dayKey(clock.now));
   const goal = $derived(data.settings.sprintsPerDay);
-  const strip = $derived(lastDays(today, STRIP_DAYS).map((day) => ({ day, stats: dayStats(data.sprints, day) })));
+  const strip = $derived(
+    lastDays(today, STRIP_DAYS).map((day) => ({ day, stats: dayStats(data.sprints, day, data.litSprints) })),
+  );
   const weekMs = $derived(strip.slice(-7).reduce((sum, d) => sum + d.stats.focusedMs, 0));
   const completed = $derived(data.sprints.filter((s) => s.completed).length);
   const days = $derived(
@@ -47,7 +49,7 @@
   </section>
 
   {#each days as day (day)}
-    {@const stats = dayStats(data.sprints, day)}
+    {@const stats = dayStats(data.sprints, day, data.litSprints)}
     <section class="card">
       <h2 class="num">{shortDate(day)} · {plural(stats.sprints, 'sprint')} · {minutes(stats.focusedMs)} min</h2>
       <ul class="rows">

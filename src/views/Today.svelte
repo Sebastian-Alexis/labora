@@ -33,7 +33,7 @@
   const sprints = $derived(data.sprints.filter((s) => s.day === today));
   const thinks = $derived(data.thinks.filter((t) => t.day === today));
   const litSprints = $derived(data.litSprints.filter((s) => s.day === today));
-  const stats = $derived(dayStats(data.sprints, today));
+  const stats = $derived(dayStats(data.sprints, today, data.litSprints));
   const goal = $derived(data.settings.sprintsPerDay);
   const goalMet = $derived(stats.sprints >= goal);
   const run = $derived(streak(data.sprints, goal, today));

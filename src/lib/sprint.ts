@@ -288,6 +288,12 @@ export function togglePause(data: Data, now: number): void {
 }
 
 /**
+ * A sprint ended early still counts when this little was left. It must also be
+ * at least half done, so a short sprint can't count the moment it starts.
+ */
+const EARLY_GRACE_MS = 10 * 60_000;
+
+/**
  * Log the sprint and move to the debrief. Works both when the timer has run
  * out (possibly a while ago, if the app was closed) and when ending early.
  */
@@ -305,7 +311,7 @@ export function endFocus(data: Data, now: number): void {
     focusedMs: s.plannedMs - left,
     startedAt: s.startedAt,
     endedAt: s.timer.endsAt !== null && left === 0 ? s.timer.endsAt : now,
-    completed: left === 0,
+    completed: left <= EARLY_GRACE_MS && left <= s.plannedMs / 2,
     debrief: null,
     tookBreak: false,
     zone: zoneAt(data.settings.peakStart, s.startedAt),
@@ -413,20 +419,23 @@ export function endLitSprint(data: Data, now: number): void {
 // ---------------------------------------------------------------- stats
 
 export interface DayStats {
-  /** Sprints whose timer ran to zero. */
+  /** Sprints that counted: see `completed` on Sprint. */
   sprints: number;
   breaks: number;
-  /** Includes time from sprints that were ended early. */
+  /** Time in focus sprints, including ones ended early, plus LIT sprints. */
   focusedMs: number;
 }
 
-export function dayStats(sprints: Sprint[], day: string): DayStats {
+export function dayStats(sprints: Sprint[], day: string, litSprints: LitSprint[] = []): DayStats {
   const stats: DayStats = { sprints: 0, breaks: 0, focusedMs: 0 };
   for (const s of sprints) {
     if (s.day !== day) continue;
     if (s.completed) stats.sprints++;
     if (s.tookBreak) stats.breaks++;
     stats.focusedMs += s.focusedMs;
+  }
+  for (const l of litSprints) {
+    if (l.day === day) stats.focusedMs += l.endedAt - l.startedAt;
   }
   return stats;
 }
