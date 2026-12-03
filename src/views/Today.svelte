@@ -8,10 +8,12 @@
     addLit,
     addMit,
     beginSession,
+    beginLitSprint,
     beginThinking,
     carryOver,
     dayKey,
     dayStats,
+    LIT_SPRINT_MINUTES,
     leftovers,
     MAX_MITS,
     park,
@@ -30,6 +32,7 @@
   const parking = $derived(data.days[today]?.parking ?? []);
   const sprints = $derived(data.sprints.filter((s) => s.day === today));
   const thinks = $derived(data.thinks.filter((t) => t.day === today));
+  const litSprints = $derived(data.litSprints.filter((s) => s.day === today));
   const stats = $derived(dayStats(data.sprints, today));
   const goal = $derived(data.settings.sprintsPerDay);
   const goalMet = $derived(stats.sprints >= goal);
@@ -224,9 +227,19 @@
   <section class="card">
     <div class="card-head">
       <h2>Least important tasks</h2>
-      {#if data.lits.some((l) => l.done)}
-        <button type="button" class="btn ghost sm" onclick={() => (data.lits = data.lits.filter((l) => !l.done))}>Clear done</button>
-      {/if}
+      <div class="head-actions">
+        {#if data.lits.some((l) => l.done)}
+          <button type="button" class="btn ghost sm" onclick={() => (data.lits = data.lits.filter((l) => !l.done))}>Clear done</button>
+        {/if}
+        {#if data.lits.some((l) => !l.done)}
+          <span class="muted small">LIT sprint</span>
+          {#each LIT_SPRINT_MINUTES as m (m)}
+            <button type="button" class="btn sm num" title="Knock out small tasks for {m} minutes" onclick={() => beginLitSprint(data, m, Date.now())}>
+              {m} min
+            </button>
+          {/each}
+        {/if}
+      </div>
     </div>
     <ul class="rows">
       {#each data.lits as lit (lit.id)}
@@ -292,7 +305,7 @@
     </ul>
   </section>
 
-  {#if sprints.length || thinks.length}
+  {#if sprints.length || thinks.length || litSprints.length}
     <section class="card">
       <h2>Today so far</h2>
       <ul class="rows">
@@ -305,6 +318,13 @@
                 ? ` · ${FEELINGS[sprint.debrief.feeling - 1]}`
                 : ''}
             </span>
+          </li>
+        {/each}
+        {#each litSprints as run (run.id)}
+          <li class="row log">
+            <span class="muted small num when">{timeOfDay(run.startedAt)}</span>
+            <span class="text">LIT sprint</span>
+            <span class="muted small num">{plural(run.finished.length, 'task')} done · {minutes(run.endedAt - run.startedAt)} min</span>
           </li>
         {/each}
         {#each thinks as think (think.id)}
@@ -430,6 +450,12 @@
   .icon-btn .solid {
     fill: currentColor;
     stroke-width: 1;
+  }
+
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .triage-hint {

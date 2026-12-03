@@ -1,6 +1,9 @@
 import { emptyData, parseData } from './sprint';
 import type { Data } from './types';
 
+/** Anything in progress is tied to the moment it was running; a backup carries finished work only. */
+const IDLE = { session: null, thinking: null, litSprint: null } as const;
+
 const KEY = 'labora:v1';
 
 function load(): Data {
@@ -24,14 +27,12 @@ export function replaceData(next: Data): void {
   Object.assign(data, next);
 }
 
-// A backup carries finished work only: an in-progress sprint or think-time
-// session is tied to the moment it was running.
 export function exportJson(): string {
-  return JSON.stringify({ ...$state.snapshot(data), session: null, thinking: null }, null, 2);
+  return JSON.stringify({ ...$state.snapshot(data), ...IDLE }, null, 2);
 }
 
 export function importJson(raw: string): void {
-  replaceData({ ...parseData(raw), session: null, thinking: null });
+  replaceData({ ...parseData(raw), ...IDLE });
 }
 
 $effect.root(() => {

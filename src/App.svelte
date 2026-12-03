@@ -3,7 +3,7 @@
   import Player from './components/Player.svelte';
   import { chime, notify, primeAudio } from './lib/alert';
   import { countdown } from './lib/format';
-  import { endFocus, remaining } from './lib/sprint';
+  import { endFocus, endLitSprint, remaining } from './lib/sprint';
   import { clock, data } from './lib/store.svelte';
   import type { Phase } from './lib/types';
   import Break from './views/Break.svelte';
@@ -11,6 +11,7 @@
   import Cut from './views/Cut.svelte';
   import Debrief from './views/Debrief.svelte';
   import Focus from './views/Focus.svelte';
+  import LitSprint from './views/LitSprint.svelte';
   import History from './views/History.svelte';
   import Scope from './views/Scope.svelte';
   import Settings from './views/Settings.svelte';
@@ -38,8 +39,9 @@
   let tab = $state<Tab>('today');
   const phase = $derived(data.session?.phase ?? null);
   const phaseIndex = $derived(PHASES.findIndex((p) => p.id === phase));
-  const view = $derived(phase ?? (data.thinking ? 'think' : tab));
-  const left = $derived(data.session?.timer ? remaining(data.session.timer, clock.now) : null);
+  const view = $derived(phase ?? (data.thinking ? 'think' : data.litSprint ? 'lits' : tab));
+  const timer = $derived(data.session?.timer ?? data.litSprint?.timer ?? null);
+  const left = $derived(timer ? remaining(timer, clock.now) : null);
 
   function signal(title: string, body: string) {
     if (data.settings.sound) chime();
@@ -58,12 +60,15 @@
       signal('Sprint complete', 'Debrief, then take a real break.');
     } else if (phase === 'break' && was !== null && was > 0) {
       signal('Break over', 'Ready when you are.');
+    } else if (data.litSprint) {
+      endLitSprint(data, clock.now);
+      signal('LIT sprint over', 'Small stuff handled. Back to what matters.');
     }
   });
 
   $effect(() => {
     document.title =
-      left !== null && phase ? `${countdown(left)} · ${phase === 'break' ? 'Break' : 'Focus'}` : 'Labora';
+      left === null ? 'Labora' : `${countdown(left)} · ${phase === 'break' ? 'Break' : phase ? 'Focus' : 'LITs'}`;
   });
 </script>
 
@@ -79,8 +84,8 @@
           </li>
         {/each}
       </ol>
-    {:else if view === 'think'}
-      <p class="trail" in:fade={{ duration: 200 * motion }}><span class="on">Think time</span></p>
+    {:else if view === 'think' || view === 'lits'}
+      <p class="trail" in:fade={{ duration: 200 * motion }}><span class="on">{view === 'think' ? 'Think time' : 'LIT sprint'}</span></p>
     {:else}
       <nav class="tabs" style:--i={TABS.findIndex((t) => t.id === tab)} in:fade={{ duration: 200 * motion }}>
         <span class="thumb"></span>
@@ -114,6 +119,8 @@
           <Debrief />
         {:else if view === 'think'}
           <Think />
+        {:else if view === 'lits'}
+          <LitSprint />
         {:else}
           <Break />
         {/if}

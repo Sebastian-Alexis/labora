@@ -1,5 +1,19 @@
 import { CHRONOTYPES, zoneAt } from './energy';
-import type { Data, Day, Debrief, Phase, Session, Settings, Sprint, Task, Think, Thinking, Timer } from './types';
+import type {
+  Data,
+  Day,
+  Debrief,
+  LitSession,
+  LitSprint,
+  Phase,
+  Session,
+  Settings,
+  Sprint,
+  Task,
+  Think,
+  Thinking,
+  Timer,
+} from './types';
 
 // Every function that takes `data` mutates it in place: `data` is the app's
 // reactive state object. Objects are always re-read from `data` after being
@@ -34,8 +48,10 @@ export function emptyData(): Data {
     lits: [],
     sprints: [],
     thinks: [],
+    litSprints: [],
     session: null,
     thinking: null,
+    litSprint: null,
   };
 }
 
@@ -168,8 +184,11 @@ export function carryOver(data: Data, today: string): void {
 
 // ---------------------------------------------------------------- session
 
+/** A sprint, think time and a LIT sprint are mutually exclusive. */
+const busy = (data: Data) => data.session !== null || data.thinking !== null || data.litSprint !== null;
+
 export function beginSession(data: Data, mit: Task | null): void {
-  if (data.session || data.thinking) return;
+  if (busy(data)) return;
   data.session = {
     phase: 'scope',
     mitId: mit?.id ?? null,
@@ -330,7 +349,7 @@ export function endBreak(data: Data, took: boolean): void {
 // ---------------------------------------------------------------- think time
 
 export function beginThinking(data: Data): void {
-  if (data.session || data.thinking) return;
+  if (busy(data)) return;
   data.thinking = { question: '', notes: '', startedAt: null };
 }
 
@@ -354,6 +373,41 @@ export function endThinking(data: Data, now: number): void {
     });
   }
   data.thinking = null;
+}
+
+// ---------------------------------------------------------------- LIT sprint
+
+/** Lengths on offer: the course puts LITs in the 15-20 minute gaps between classes. */
+export const LIT_SPRINT_MINUTES = [10, 15, 20] as const;
+
+export function beginLitSprint(data: Data, minutes: number, now: number): void {
+  if (busy(data)) return;
+  data.litSprint = {
+    timer: startTimer(minutes * 60_000, now),
+    startedAt: now,
+    plannedMs: minutes * 60_000,
+    doneBefore: data.lits.filter((l) => l.done).map((l) => l.id),
+  };
+}
+
+/** LITs ticked since the LIT sprint began. */
+export function litsFinished(data: Data): Task[] {
+  const before = data.litSprint?.doneBefore ?? [];
+  return data.lits.filter((l) => l.done && !before.includes(l.id));
+}
+
+/** Log the LIT sprint, whether it was finished by hand or its timer ran out (possibly while the app was closed). */
+export function endLitSprint(data: Data, now: number): void {
+  const s = data.litSprint;
+  if (!s) return;
+  data.litSprints.push({
+    id: uid(),
+    day: dayKey(s.startedAt),
+    startedAt: s.startedAt,
+    endedAt: s.timer.endsAt !== null && remaining(s.timer, now) === 0 ? s.timer.endsAt : now,
+    finished: litsFinished(data).map((l) => l.text),
+  });
+  data.litSprint = null;
 }
 
 // ---------------------------------------------------------------- stats
@@ -443,6 +497,22 @@ const isThinking = (v: unknown) =>
   typeof v.notes === 'string' &&
   (v.startedAt === null || Number.isFinite(v.startedAt));
 
+const isLitSprint = (v: unknown) =>
+  isObj(v) &&
+  typeof v.id === 'string' &&
+  typeof v.day === 'string' &&
+  typeof v.startedAt === 'number' &&
+  typeof v.endedAt === 'number' &&
+  Array.isArray(v.finished);
+
+const isLitSession = (v: unknown) =>
+  isObj(v) &&
+  isTimer(v.timer) &&
+  Number.isFinite(v.startedAt) &&
+  Number.isFinite(v.plannedMs) &&
+  Number(v.plannedMs) > 0 &&
+  Array.isArray(v.doneBefore);
+
 /**
  * A session is only worth restoring if its phase has what its screen needs;
  * otherwise the app would reopen on a view it cannot render or leave.
@@ -483,8 +553,10 @@ export function parseData(raw: string): Data {
   // Lists added after the first release are absent from older saves.
   const lits = v.lits ?? [];
   const thinks = v.thinks ?? [];
+  const litSprints = v.litSprints ?? [];
   if (!Array.isArray(lits) || !lits.every(isTask)) throw bad;
   if (!Array.isArray(thinks) || !thinks.every(isThink)) throw bad;
+  if (!Array.isArray(litSprints) || !litSprints.every(isLitSprint)) throw bad;
   const settings = isObj(v.settings) ? v.settings : {};
   return {
     version: 1,
@@ -506,7 +578,9 @@ export function parseData(raw: string): Data {
     lits: lits as Task[],
     sprints: v.sprints as Sprint[],
     thinks: thinks as Think[],
+    litSprints: litSprints as LitSprint[],
     session: isSession(v.session, v.sprints) ? (v.session as unknown as Session) : null,
     thinking: isThinking(v.thinking) ? (v.thinking as unknown as Thinking) : null,
+    litSprint: isLitSession(v.litSprint) ? (v.litSprint as unknown as LitSession) : null,
   };
 }

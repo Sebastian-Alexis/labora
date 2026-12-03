@@ -81,6 +81,25 @@ export interface Thinking {
   startedAt: number | null;
 }
 
+/** A short burst through the LIT list in progress, sized for a gap between classes. */
+export interface LitSession {
+  timer: Timer;
+  startedAt: number;
+  plannedMs: number;
+  /** Ids of LITs already ticked when it began, so only new ticks count. */
+  doneBefore: string[];
+}
+
+/** A finished LIT sprint. */
+export interface LitSprint {
+  id: string;
+  day: string;
+  startedAt: number;
+  endedAt: number;
+  /** Texts of the LITs ticked off during it. */
+  finished: string[];
+}
+
 /** A finished think-time session. */
 export interface Think {
   id: string;
@@ -113,6 +132,8 @@ export interface Data {
   lits: Task[];
   sprints: Sprint[];
   thinks: Think[];
+  litSprints: LitSprint[];
   session: Session | null;
   thinking: Thinking | null;
+  litSprint: LitSession | null;
 }

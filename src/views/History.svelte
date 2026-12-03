@@ -10,7 +10,9 @@
   const strip = $derived(lastDays(today, STRIP_DAYS).map((day) => ({ day, stats: dayStats(data.sprints, day) })));
   const weekMs = $derived(strip.slice(-7).reduce((sum, d) => sum + d.stats.focusedMs, 0));
   const completed = $derived(data.sprints.filter((s) => s.completed).length);
-  const days = $derived([...new Set([...data.sprints, ...data.thinks].map((x) => x.day))].sort().reverse());
+  const days = $derived(
+    [...new Set([...data.sprints, ...data.thinks, ...data.litSprints].map((x) => x.day))].sort().reverse(),
+  );
 </script>
 
 <div class="stack">
@@ -68,6 +70,19 @@
             {/if}
             {#if sprint.debrief?.feeling}
               <p class="detail"><span class="muted">Felt:</span> {FEELINGS[sprint.debrief.feeling - 1]}</p>
+            {/if}
+          </li>
+        {/each}
+        {#each data.litSprints.filter((s) => s.day === day) as run (run.id)}
+          <li class="entry">
+            <div class="top">
+              <span class="goal">LIT sprint</span>
+              <span class="muted small num meta">
+                {timeOfDay(run.startedAt)} · {minutes(run.endedAt - run.startedAt)} min · {plural(run.finished.length, 'task')} done
+              </span>
+            </div>
+            {#if run.finished.length}
+              <p class="detail">{run.finished.join(' · ')}</p>
             {/if}
           </li>
         {/each}
