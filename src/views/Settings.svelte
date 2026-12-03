@@ -1,19 +1,26 @@
 <script lang="ts">
   import Stepper from '../components/Stepper.svelte';
+  import Switch from '../components/Switch.svelte';
   import { chime, notificationsSupported, primeAudio } from '../lib/alert';
-  import { dayKey, emptyData, LIMITS, parseData } from '../lib/sprint';
-  import { data, exportJson, replaceData } from '../lib/store.svelte';
+  import { sprintBlocksIcs } from '../lib/calendar';
+  import { CHRONOTYPES, windows } from '../lib/energy';
+  import { hourLabel, hourSpan } from '../lib/format';
+  import { dayKey, emptyData, LIMITS } from '../lib/sprint';
+  import { data, exportJson, importJson, replaceData } from '../lib/store.svelte';
+
+  const win = $derived(windows(data.settings.peakStart));
+  const asMinutes = (v: number) => `${v} min`;
 
   let permission = $state(notificationsSupported ? Notification.permission : 'denied');
   let importError = $state('');
   let erasing = $state(false);
   let picker: HTMLInputElement;
 
-  function download() {
-    const url = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' }));
+  function download(name: string, type: string, content: string) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `labora-${dayKey(Date.now())}.json`;
+    a.download = name;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -23,7 +30,7 @@
     picker.value = '';
     if (!file) return;
     try {
-      replaceData({ ...parseData(await file.text()), session: null });
+      importJson(await file.text());
       importError = '';
     } catch (e) {
       importError = e instanceof Error ? e.message : 'Could not read that file.';
@@ -45,15 +52,59 @@
     <h2>Sprint</h2>
     <div class="setting">
       <span>Sprints per day</span>
-      <Stepper label="Sprints per day" value={data.settings.sprintsPerDay} {...LIMITS.sprintsPerDay} onchange={(v) => (data.settings.sprintsPerDay = v)} />
+      <Stepper label="sprints per day" value={data.settings.sprintsPerDay} {...LIMITS.sprintsPerDay} onchange={(v) => (data.settings.sprintsPerDay = v)} />
     </div>
     <div class="setting">
       <span>Focus length</span>
-      <Stepper label="Focus length" unit="min" value={data.settings.focusMinutes} {...LIMITS.focusMinutes} onchange={(v) => (data.settings.focusMinutes = v)} />
+      <Stepper label="focus length" format={asMinutes} value={data.settings.focusMinutes} {...LIMITS.focusMinutes} onchange={(v) => (data.settings.focusMinutes = v)} />
     </div>
     <div class="setting">
       <span>Break length</span>
-      <Stepper label="Break length" unit="min" value={data.settings.breakMinutes} {...LIMITS.breakMinutes} onchange={(v) => (data.settings.breakMinutes = v)} />
+      <Stepper label="break length" format={asMinutes} value={data.settings.breakMinutes} {...LIMITS.breakMinutes} onchange={(v) => (data.settings.breakMinutes = v)} />
+    </div>
+    <div class="setting">
+      <span>Lead Today with your task list until the first sprint</span>
+      <Switch label="Lead Today with your task list until the first sprint" on={data.settings.morningPrompt} onchange={(v) => (data.settings.morningPrompt = v)} />
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Energy</h2>
+    <div class="setting">
+      <span id="chronotype-label">Chronotype</span>
+      <div class="segments" role="radiogroup" aria-labelledby="chronotype-label">
+        {#each CHRONOTYPES as type (type.id)}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={data.settings.chronotype === type.id}
+            class:on={data.settings.chronotype === type.id}
+            onclick={() => {
+              data.settings.chronotype = type.id;
+              data.settings.peakStart = type.peakStart;
+            }}
+          >
+            {type.label}
+          </button>
+        {/each}
+      </div>
+    </div>
+    <div class="setting">
+      <span>Peak starts at</span>
+      <Stepper label="peak start" format={hourLabel} value={data.settings.peakStart} {...LIMITS.peakStart} onchange={(v) => (data.settings.peakStart = v)} />
+    </div>
+    <p class="muted small about">
+      Peak {hourSpan(win.peak)} for analytical work, dip {hourSpan(win.dip)} for small tasks and breaks, creative {hourSpan(win.creative)}.
+    </p>
+    <div class="setting">
+      <span>Daily sprint blocks for your calendar</span>
+      <button
+        type="button"
+        class="btn"
+        onclick={() => download('labora-sprints.ics', 'text/calendar', sprintBlocksIcs(data.settings, dayKey(Date.now()), Date.now()))}
+      >
+        Download .ics
+      </button>
     </div>
   </section>
 
@@ -72,9 +123,7 @@
             }}>Test</button
           >
         {/if}
-        <button type="button" class="switch" class:on={data.settings.sound} role="switch" aria-checked={data.settings.sound} aria-label="Chime when a timer ends" onclick={() => (data.settings.sound = !data.settings.sound)}>
-          <span></span>
-        </button>
+        <Switch label="Chime when a timer ends" on={data.settings.sound} onchange={(v) => (data.settings.sound = v)} />
       </div>
     </div>
     <div class="setting">
@@ -97,7 +146,7 @@
     <div class="setting">
       <span>Backup</span>
       <div class="inline">
-        <button type="button" class="btn" onclick={download}>Export</button>
+        <button type="button" class="btn" onclick={() => download(`labora-${dayKey(Date.now())}.json`, 'application/json', exportJson())}>Export</button>
         <button type="button" class="btn" onclick={() => picker.click()}>Import</button>
         <input type="file" accept="application/json,.json" hidden bind:this={picker} onchange={importFile} />
       </div>
@@ -136,7 +185,8 @@
     min-height: 50px;
   }
 
-  .setting + .setting {
+  .setting + .setting,
+  .about + .setting {
     border-top: 1px solid var(--border);
   }
 
@@ -147,7 +197,7 @@
   }
 
   .about {
-    margin-bottom: 4px;
+    padding: 4px 0 10px;
   }
 
   .error {
@@ -161,33 +211,32 @@
     text-wrap: balance;
   }
 
-  .switch {
+  .segments {
+    display: flex;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--sunken);
+  }
+
+  .segments button {
     appearance: none;
-    width: 42px;
-    height: 26px;
-    flex: none;
-    padding: 2px;
+    height: 28px;
+    padding: 0 12px;
     border: 0;
-    border-radius: 999px;
-    background: var(--faint);
-    transition: background-color 0.2s;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 550;
+    white-space: nowrap;
+    transition:
+      background-color 0.2s,
+      color 0.2s;
   }
 
-  .switch.on {
-    background: var(--accent);
-  }
-
-  .switch span {
-    display: block;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-    transition: transform 0.22s var(--ease);
-  }
-
-  .switch.on span {
-    transform: translateX(16px);
+  .segments button.on {
+    background: var(--raised);
+    color: var(--fg);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
   }
 </style>

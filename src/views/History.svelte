@@ -10,7 +10,7 @@
   const strip = $derived(lastDays(today, STRIP_DAYS).map((day) => ({ day, stats: dayStats(data.sprints, day) })));
   const weekMs = $derived(strip.slice(-7).reduce((sum, d) => sum + d.stats.focusedMs, 0));
   const completed = $derived(data.sprints.filter((s) => s.completed).length);
-  const days = $derived([...new Set(data.sprints.map((s) => s.day))].sort().reverse());
+  const days = $derived([...new Set([...data.sprints, ...data.thinks].map((x) => x.day))].sort().reverse());
 </script>
 
 <div class="stack">
@@ -54,17 +54,33 @@
             <div class="top">
               <span class="goal">{sprint.goal}</span>
               <span class="muted small num meta">
-                {timeOfDay(sprint.startedAt)} · {minutes(sprint.focusedMs)} min{sprint.completed ? '' : ', ended early'}
+                {timeOfDay(sprint.startedAt)} · {minutes(sprint.focusedMs)} min{sprint.completed ? '' : ', ended early'}{sprint.zone ===
+                'dip'
+                  ? ', in your dip'
+                  : ''}
               </span>
             </div>
             {#if sprint.debrief?.accomplished}
-              <p class="note"><span class="muted">Done:</span> {sprint.debrief.accomplished}</p>
+              <p class="detail"><span class="muted">Done:</span> {sprint.debrief.accomplished}</p>
             {/if}
             {#if sprint.debrief?.improve}
-              <p class="note"><span class="muted">Next time:</span> {sprint.debrief.improve}</p>
+              <p class="detail"><span class="muted">Next time:</span> {sprint.debrief.improve}</p>
             {/if}
             {#if sprint.debrief?.feeling}
-              <p class="note"><span class="muted">Felt:</span> {FEELINGS[sprint.debrief.feeling - 1]}</p>
+              <p class="detail"><span class="muted">Felt:</span> {FEELINGS[sprint.debrief.feeling - 1]}</p>
+            {/if}
+          </li>
+        {/each}
+        {#each data.thinks.filter((t) => t.day === day) as think (think.id)}
+          <li class="entry">
+            <div class="top">
+              <span class="goal">{think.question}</span>
+              <span class="muted small num meta">
+                {timeOfDay(think.startedAt)} · think time, {minutes(think.endedAt - think.startedAt)} min
+              </span>
+            </div>
+            {#if think.notes}
+              <p class="detail notes">{think.notes}</p>
             {/if}
           </li>
         {/each}
@@ -179,7 +195,11 @@
     flex: none;
   }
 
-  .note {
+  .notes {
+    white-space: pre-wrap;
+  }
+
+  .detail {
     margin-top: 3px;
     font-size: 13.5px;
     overflow-wrap: anywhere;

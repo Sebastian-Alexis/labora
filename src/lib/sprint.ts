@@ -1,4 +1,5 @@
-import type { Data, Day, Debrief, Phase, Session, Settings, Sprint, Task, Timer } from './types';
+import { CHRONOTYPES, zoneAt } from './energy';
+import type { Data, Day, Debrief, Phase, Session, Settings, Sprint, Task, Think, Thinking, Timer } from './types';
 
 // Every function that takes `data` mutates it in place: `data` is the app's
 // reactive state object. Objects are always re-read from `data` after being
@@ -10,6 +11,8 @@ export const LIMITS = {
   sprintsPerDay: { min: 1, max: 6, step: 1 },
   focusMinutes: { min: 5, max: 90, step: 5 },
   breakMinutes: { min: 1, max: 15, step: 1 },
+  // Capped so the creative window still ends by midnight.
+  peakStart: { min: 4, max: 12, step: 1 },
 } as const;
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -17,10 +20,22 @@ export const DEFAULT_SETTINGS: Settings = {
   focusMinutes: 50,
   breakMinutes: 5,
   sound: true,
+  chronotype: 'bi',
+  peakStart: 9,
+  morningPrompt: true,
 };
 
 export function emptyData(): Data {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, days: {}, sprints: [], session: null };
+  return {
+    version: 1,
+    settings: { ...DEFAULT_SETTINGS },
+    days: {},
+    lits: [],
+    sprints: [],
+    thinks: [],
+    session: null,
+    thinking: null,
+  };
 }
 
 const uid = () => crypto.randomUUID();
@@ -96,6 +111,37 @@ export function removeTask(list: Task[], id: string): void {
   if (i !== -1) list.splice(i, 1);
 }
 
+export function addLit(data: Data, text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  data.lits.push({ id: uid(), text: clean, done: false });
+  return true;
+}
+
+/** Parked thoughts from earlier days that were never dealt with, oldest first. */
+export function staleParking(data: Data, today: string): { day: string; item: Task }[] {
+  return Object.keys(data.days)
+    .filter((day) => day < today)
+    .sort()
+    .flatMap((day) => data.days[day]!.parking.filter((item) => !item.done).map((item) => ({ day, item })));
+}
+
+/** Triage: a parked thought turns out to be small admin. */
+export function parkedToLit(data: Data, day: string, id: string): void {
+  const parking = data.days[day]?.parking ?? [];
+  const item = parking.find((p) => p.id === id);
+  if (item && addLit(data, item.text)) removeTask(parking, id);
+}
+
+/** Triage: a parked thought is real work for `target` day. Fails when that day's MITs are full. */
+export function parkedToMit(data: Data, day: string, id: string, target: string): boolean {
+  const parking = data.days[day]?.parking ?? [];
+  const item = parking.find((p) => p.id === id);
+  if (!item || !addMit(data, target, item.text)) return false;
+  removeTask(parking, id);
+  return true;
+}
+
 export function findMit(data: Data, id: string): Task | undefined {
   for (const day of Object.values(data.days)) {
     const mit = day.mits.find((m) => m.id === id);
@@ -136,14 +182,9 @@ export function beginSession(data: Data, mit: Task | null): void {
   };
 }
 
-/** Link the sprint to an MIT, or unlink it when that MIT is already selected. */
 export function selectMit(session: Session, mit: Task): void {
-  if (session.mitId === mit.id) {
-    session.mitId = null;
-  } else {
-    session.mitId = mit.id;
-    session.goal = mit.text;
-  }
+  session.mitId = mit.id;
+  session.goal = mit.text;
 }
 
 export function addStep(session: Session, text: string, minutes: number): boolean {
@@ -160,13 +201,29 @@ export function addStep(session: Session, text: string, minutes: number): boolea
 
 const SETUP: readonly Phase[] = ['scope', 'cut', 'breathe'];
 
+/**
+ * Every sprint should move an MIT forward. A goal typed without picking one
+ * joins today's MITs, or links to the one it already names; it stays unlinked
+ * only when today's list is full.
+ */
+function linkGoal(data: Data, today: string, goal: string): string | null {
+  const text = goal.trim();
+  const mits = ensureDay(data, today).mits;
+  const same = mits.find((m) => m.text.toLowerCase() === text.toLowerCase());
+  if (same) return same.id;
+  return addMit(data, today, text) ? mits.at(-1)!.id : null;
+}
+
 /** Step through the pre-focus phases. Scoping needs a goal before moving on. */
-export function advance(data: Data): void {
+export function advance(data: Data, today: string): void {
   const s = data.session;
   if (!s) return;
   const i = SETUP.indexOf(s.phase);
   if (i === -1 || i === SETUP.length - 1) return;
-  if (s.phase === 'scope' && !s.goal.trim()) return;
+  if (s.phase === 'scope') {
+    if (!s.goal.trim()) return;
+    if (!s.mitId || !findMit(data, s.mitId)) s.mitId = linkGoal(data, today, s.goal);
+  }
   s.phase = SETUP[i + 1]!;
 }
 
@@ -180,10 +237,25 @@ export function retreat(data: Data): void {
   else s.phase = SETUP[i - 1]!;
 }
 
-export function startFocus(data: Data, now: number): void {
+/**
+ * A posted "HH:MM" end time resolved to the next moment the clock reads it,
+ * or null when a sprint can't sensibly end then. Lets a group share one end.
+ */
+export function groupEnd(hhmm: string, now: number): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!match) return null;
+  const end = new Date(now);
+  end.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  if (end.getTime() <= now) end.setDate(end.getDate() + 1);
+  const minutes = (end.getTime() - now) / 60_000;
+  return minutes >= LIMITS.focusMinutes.min && minutes <= LIMITS.focusMinutes.max ? end.getTime() : null;
+}
+
+/** Start the focus timer for the configured length, or until a shared `endsAt`. */
+export function startFocus(data: Data, now: number, endsAt: number | null = null): void {
   const s = data.session;
   if (!s || s.phase !== 'breathe') return;
-  s.plannedMs = data.settings.focusMinutes * 60_000;
+  s.plannedMs = endsAt === null ? data.settings.focusMinutes * 60_000 : endsAt - now;
   s.timer = startTimer(s.plannedMs, now);
   s.startedAt = now;
   s.phase = 'focus';
@@ -216,6 +288,7 @@ export function endFocus(data: Data, now: number): void {
     completed: left === 0,
     debrief: null,
     tookBreak: false,
+    zone: zoneAt(data.settings.peakStart, s.startedAt),
   };
   data.sprints.push(sprint);
   s.sprintId = sprint.id;
@@ -251,6 +324,35 @@ export function endBreak(data: Data, took: boolean): void {
   if (!s || s.phase !== 'break') return;
   if (sprint) sprint.tookBreak = took;
   data.session = null;
+}
+
+// ---------------------------------------------------------------- think time
+
+export function beginThinking(data: Data): void {
+  if (data.session || data.thinking) return;
+  data.thinking = { question: '', notes: '', startedAt: null };
+}
+
+export function startThinking(data: Data, now: number): void {
+  const t = data.thinking;
+  if (t && t.startedAt === null && t.question.trim()) t.startedAt = now;
+}
+
+/** Log the session if it was started; otherwise just discard the draft. */
+export function endThinking(data: Data, now: number): void {
+  const t = data.thinking;
+  if (!t) return;
+  if (t.startedAt !== null) {
+    data.thinks.push({
+      id: uid(),
+      day: dayKey(t.startedAt),
+      question: t.question.trim(),
+      notes: t.notes.trim(),
+      startedAt: t.startedAt,
+      endedAt: now,
+    });
+  }
+  data.thinking = null;
 }
 
 // ---------------------------------------------------------------- stats
@@ -289,6 +391,11 @@ export function streak(sprints: Sprint[], goal: number, today: string): number {
   return n;
 }
 
+/** The most recent answer to "how can the next sprint go better?". */
+export function lastLesson(sprints: Sprint[]): string | null {
+  return sprints.findLast((s) => s.debrief?.improve)?.debrief?.improve ?? null;
+}
+
 // ---------------------------------------------------------------- persistence
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -319,6 +426,21 @@ const isSprint = (v: unknown) =>
 
 const isTimer = (v: unknown) =>
   isObj(v) && Number.isFinite(v.remainingMs) && (v.endsAt === null || Number.isFinite(v.endsAt));
+
+const isThink = (v: unknown) =>
+  isObj(v) &&
+  typeof v.id === 'string' &&
+  typeof v.day === 'string' &&
+  typeof v.question === 'string' &&
+  typeof v.notes === 'string' &&
+  typeof v.startedAt === 'number' &&
+  typeof v.endedAt === 'number';
+
+const isThinking = (v: unknown) =>
+  isObj(v) &&
+  typeof v.question === 'string' &&
+  typeof v.notes === 'string' &&
+  (v.startedAt === null || Number.isFinite(v.startedAt));
 
 /**
  * A session is only worth restoring if its phase has what its screen needs;
@@ -357,6 +479,11 @@ export function parseData(raw: string): Data {
     if (!isObj(day) || !Array.isArray(day.mits) || !Array.isArray(day.parking)) throw bad;
     if (!day.mits.every(isTask) || !day.parking.every(isTask)) throw bad;
   }
+  // Lists added after the first release are absent from older saves.
+  const lits = v.lits ?? [];
+  const thinks = v.thinks ?? [];
+  if (!Array.isArray(lits) || !lits.every(isTask)) throw bad;
+  if (!Array.isArray(thinks) || !thinks.every(isThink)) throw bad;
   const settings = isObj(v.settings) ? v.settings : {};
   return {
     version: 1,
@@ -365,9 +492,16 @@ export function parseData(raw: string): Data {
       focusMinutes: clampSetting(settings.focusMinutes, 'focusMinutes'),
       breakMinutes: clampSetting(settings.breakMinutes, 'breakMinutes'),
       sound: typeof settings.sound === 'boolean' ? settings.sound : DEFAULT_SETTINGS.sound,
+      chronotype: CHRONOTYPES.find((c) => c.id === settings.chronotype)?.id ?? DEFAULT_SETTINGS.chronotype,
+      peakStart: clampSetting(settings.peakStart, 'peakStart'),
+      morningPrompt:
+        typeof settings.morningPrompt === 'boolean' ? settings.morningPrompt : DEFAULT_SETTINGS.morningPrompt,
     },
     days: v.days as Record<string, Day>,
+    lits: lits as Task[],
     sprints: v.sprints as Sprint[],
+    thinks: thinks as Think[],
     session: isSession(v.session, v.sprints) ? (v.session as unknown as Session) : null,
+    thinking: isThinking(v.thinking) ? (v.thinking as unknown as Thinking) : null,
   };
 }

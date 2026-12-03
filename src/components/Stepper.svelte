@@ -5,7 +5,7 @@
     max,
     step,
     label,
-    unit = '',
+    format = String,
     onchange,
   }: {
     value: number;
@@ -13,17 +13,17 @@
     max: number;
     step: number;
     label: string;
-    unit?: string;
+    format?: (value: number) => string;
     onchange: (value: number) => void;
   } = $props();
 </script>
 
 <div class="stepper" role="group" aria-label={label}>
-  <button type="button" aria-label="Decrease" disabled={value <= min} onclick={() => onchange(Math.max(min, value - step))}>
+  <button type="button" aria-label="Decrease {label}" disabled={value <= min} onclick={() => onchange(Math.max(min, value - step))}>
     <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8" /></svg>
   </button>
-  <span class="value num">{value}{unit ? ` ${unit}` : ''}</span>
-  <button type="button" aria-label="Increase" disabled={value >= max} onclick={() => onchange(Math.min(max, value + step))}>
+  <span class="value num">{format(value)}</span>
+  <button type="button" aria-label="Increase {label}" disabled={value >= max} onclick={() => onchange(Math.min(max, value + step))}>
     <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8M7 3v8" /></svg>
   </button>
 </div>

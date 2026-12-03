@@ -1,11 +1,18 @@
 <script lang="ts">
-  import { addStep, advance, dayKey, removeTask, retreat, selectMit } from '../lib/sprint';
+  import { windows, zoneAt } from '../lib/energy';
+  import { hourSpan } from '../lib/format';
+  import { addStep, advance, dayKey, findMit, lastLesson, MAX_MITS, removeTask, retreat, selectMit } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
 
   const session = $derived(data.session);
-  const mits = $derived((data.days[dayKey(clock.now)]?.mits ?? []).filter((m) => !m.done));
+  const today = $derived(dayKey(clock.now));
+  const todayMits = $derived(data.days[today]?.mits ?? []);
+  const linked = $derived(session?.mitId ? findMit(data, session.mitId) : undefined);
   const focusMinutes = $derived(data.settings.focusMinutes);
   const estimate = $derived((session?.steps ?? []).reduce((sum, step) => sum + step.minutes, 0));
+  const lesson = $derived(lastLesson(data.sprints));
+  const win = $derived(windows(data.settings.peakStart));
+  const inDip = $derived(zoneAt(data.settings.peakStart, clock.now) === 'dip');
 
   let text = $state('');
   let mins = $state('');
@@ -18,8 +25,12 @@
     }
   }
 
+  function next() {
+    advance(data, dayKey(Date.now()));
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) advance(data);
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) next();
   }
 </script>
 
@@ -32,17 +43,29 @@
       <p class="lede">Write down what you will finish in this sprint, then break it into the smallest steps you can. One-minute steps count.</p>
     </div>
 
+    {#if inDip}
+      <p class="note warn">
+        You're in your {hourSpan(win.dip)} dip. Analytical work goes better in your {hourSpan(win.peak)} peak; small tasks or a
+        break fit this window better.
+      </p>
+    {/if}
+
+    {#if lesson}
+      <p class="note"><strong>Last sprint, you said:</strong> {lesson}</p>
+    {/if}
+
     <section class="card">
-      <label class="label" for="goal">This sprint, I will finish</label>
-      {#if mits.length}
-        <div class="chips">
-          {#each mits as mit (mit.id)}
-            <button type="button" class="chip" class:on={session.mitId === mit.id} aria-pressed={session.mitId === mit.id} onclick={() => selectMit(session, mit)}>
+      {#if todayMits.some((m) => !m.done)}
+        <span class="label" id="mit-label">Which task is this sprint for?</span>
+        <div class="chips" role="radiogroup" aria-labelledby="mit-label">
+          {#each todayMits.filter((m) => !m.done) as mit (mit.id)}
+            <button type="button" class="chip" class:on={session.mitId === mit.id} role="radio" aria-checked={session.mitId === mit.id} onclick={() => selectMit(session, mit)}>
               {mit.text}
             </button>
           {/each}
         </div>
       {/if}
+      <label class="label" for="goal">This sprint, I will finish</label>
       <input
         id="goal"
         class="field"
@@ -50,7 +73,14 @@
         bind:value={session.goal}
         {@attach (el) => el.focus({ preventScroll: true })}
       />
-      <p class="muted small tip">Studying? Scope recall and self-testing. Rereading and highlighting barely work.</p>
+      <p class="muted small tip">
+        {#if !linked && todayMits.length < MAX_MITS}
+          Not one of today's tasks yet, so it will be added to them.
+        {:else if !linked}
+          Today already has {MAX_MITS} tasks, so this sprint won't count toward one.
+        {/if}
+        Studying? Scope recall and self-testing. Rereading and highlighting barely work.
+      </p>
     </section>
 
     <section class="card">
@@ -85,7 +115,7 @@
         </li>
       </ul>
       {#if estimate > 0}
-        <p class="estimate small num" class:over={estimate * 2 > focusMinutes}>
+        <p class="note estimate num" class:warn={estimate * 2 > focusMinutes}>
           You estimated {estimate} min. Plan for {estimate * 2}: estimates run about 2× short.
           {#if estimate * 2 > focusMinutes}
             That is more than one {focusMinutes}-minute sprint, so trim the scope.
@@ -96,7 +126,7 @@
 
     <div class="actions">
       <button type="button" class="btn ghost" onclick={() => retreat(data)}>Cancel</button>
-      <button type="button" class="btn primary" disabled={!session.goal.trim()} onclick={() => advance(data)}>Continue</button>
+      <button type="button" class="btn primary" disabled={!session.goal.trim()} onclick={next}>Continue</button>
     </div>
   </div>
 {/if}
@@ -106,7 +136,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    margin-bottom: 10px;
+    margin-bottom: 14px;
   }
 
   .chip {
@@ -166,14 +196,5 @@
 
   .estimate {
     margin-top: 10px;
-    padding: 9px 12px;
-    border-radius: 10px;
-    background: var(--sunken);
-    color: var(--muted);
-  }
-
-  .estimate.over {
-    background: var(--accent-soft);
-    color: var(--accent);
   }
 </style>

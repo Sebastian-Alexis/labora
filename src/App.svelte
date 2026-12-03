@@ -13,6 +13,7 @@
   import History from './views/History.svelte';
   import Scope from './views/Scope.svelte';
   import Settings from './views/Settings.svelte';
+  import Think from './views/Think.svelte';
   import Today from './views/Today.svelte';
 
   const TABS = [
@@ -36,7 +37,7 @@
   let tab = $state<Tab>('today');
   const phase = $derived(data.session?.phase ?? null);
   const phaseIndex = $derived(PHASES.findIndex((p) => p.id === phase));
-  const view = $derived(phase ?? tab);
+  const view = $derived(phase ?? (data.thinking ? 'think' : tab));
   const left = $derived(data.session?.timer ? remaining(data.session.timer, clock.now) : null);
 
   function signal(title: string, body: string) {
@@ -67,7 +68,7 @@
 
 <svelte:window onpointerdown={primeAudio} onkeydown={primeAudio} />
 
-<div class="app" data-tone={phase === 'break' ? 'break' : 'focus'}>
+<div class="app" data-tone={view === 'break' || view === 'think' ? 'break' : 'focus'}>
   <header>
     {#if phase}
       <ol class="trail" aria-label="Sprint progress" in:fade={{ duration: 200 * motion }}>
@@ -77,6 +78,8 @@
           </li>
         {/each}
       </ol>
+    {:else if view === 'think'}
+      <p class="trail" in:fade={{ duration: 200 * motion }}><span class="on">Think time</span></p>
     {:else}
       <nav class="tabs" style:--i={TABS.findIndex((t) => t.id === tab)} in:fade={{ duration: 200 * motion }}>
         <span class="thumb"></span>
@@ -108,6 +111,8 @@
           <Focus />
         {:else if view === 'debrief'}
           <Debrief />
+        {:else if view === 'think'}
+          <Think />
         {:else}
           <Break />
         {/if}
@@ -183,7 +188,8 @@
     font-weight: 550;
   }
 
-  .trail li {
+  .trail li,
+  .trail span {
     padding: 4px 10px;
     border-radius: 999px;
     transition:
@@ -195,7 +201,8 @@
     color: var(--muted);
   }
 
-  .trail li.on {
+  .trail li.on,
+  .trail span.on {
     background: var(--accent-soft);
     color: var(--accent);
   }

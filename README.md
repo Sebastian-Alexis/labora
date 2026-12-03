@@ -11,7 +11,18 @@ The goal is two hours of real study a day, run as two focus sprints, and then st
 5. **Debrief**: what got done, how you feel, what to change next time.
 6. **Break**: five minutes off-screen. Scrolling is not a break.
 
-The Today page holds up to three most important tasks, the parking lot, and the day's sprint tally. History shows your streak and past debriefs.
+## Around the sprint
+
+- **Today** holds up to three most important tasks (MITs), a list of least important tasks (LITs) for the gaps between classes, the parking lot, and the day's sprint tally. Until the first sprint of the day, the task list leads the page.
+- **Every sprint is tied to an MIT.** Scoping asks which one it is for, a goal typed from scratch joins today's list, and the debrief can tick it off.
+- **Energy windows.** Pick a chronotype and when your peak starts; Today shows whether you are in your peak, dip, or creative window, and scoping flags a sprint started during the dip.
+- **The last debrief comes back.** Your answer to "how can the next sprint go better?" is shown when you scope the next one.
+- **Parking lot triage.** Once the day is done, each parked thought gets a home: LITs, tomorrow's MITs, or the bin.
+- **Think time.** An untimed session around one open question, for problems where you don't have a plan yet.
+- **Group sprints.** Match a posted end time before starting, or copy yours to share.
+- **Calendar blocks.** Settings exports a daily repeating block per sprint as an `.ics` file, starting at your peak.
+
+History shows your streak, past debriefs, and think-time notes.
 
 ## Data
 

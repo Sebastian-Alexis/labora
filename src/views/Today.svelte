@@ -1,33 +1,58 @@
 <script lang="ts">
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
-  import { FEELINGS, minutes, monthDay, plural, timeOfDay, weekday } from '../lib/format';
+  import { windows, zoneAt } from '../lib/energy';
+  import { FEELINGS, hourLabel, hourSpan, minutes, monthDay, plural, timeOfDay, weekday } from '../lib/format';
   import {
+    addDays,
+    addLit,
     addMit,
     beginSession,
+    beginThinking,
     carryOver,
     dayKey,
     dayStats,
     leftovers,
     MAX_MITS,
     park,
+    parkedToLit,
+    parkedToMit,
     removeTask,
+    staleParking,
     streak,
   } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
   import type { Task } from '../lib/types';
 
   const today = $derived(dayKey(clock.now));
+  const tomorrow = $derived(addDays(today, 1));
   const mits = $derived(data.days[today]?.mits ?? []);
   const parking = $derived(data.days[today]?.parking ?? []);
   const sprints = $derived(data.sprints.filter((s) => s.day === today));
+  const thinks = $derived(data.thinks.filter((t) => t.day === today));
   const stats = $derived(dayStats(data.sprints, today));
   const goal = $derived(data.settings.sprintsPerDay);
   const goalMet = $derived(stats.sprints >= goal);
   const run = $derived(streak(data.sprints, goal, today));
   const carry = $derived(mits.length === 0 ? leftovers(data, today) : null);
+  const stale = $derived(staleParking(data, today));
+
+  const win = $derived(windows(data.settings.peakStart));
+  const zone = $derived(zoneAt(data.settings.peakStart, clock.now));
+  const energy = $derived.by(() => {
+    if (zone === 'peak') return `Peak hours until ${hourLabel(win.peak[1])}. Do your hardest work now.`;
+    if (zone === 'dip') return `Energy dip until ${hourLabel(win.dip[1])}. Better for small tasks or a break.`;
+    if (zone === 'creative') return `Creative window until ${hourLabel(win.creative[1])}. A good fit for think time.`;
+    return `Peak hours are ${hourSpan(win.peak)}.`;
+  });
+
+  // The day is wrapping up once the sprint goal is met or the last window has closed.
+  const dayOver = $derived(goalMet || new Date(clock.now).getHours() >= win.creative[1]);
+  // Until the first sprint, the task list leads the page: plan before you start.
+  const planFirst = $derived(data.settings.morningPrompt && sprints.length === 0);
 
   let newMit = $state('');
+  let newLit = $state('');
   let newParked = $state('');
 
   function start(mit: Task | null) {
@@ -39,22 +64,117 @@
     if (addMit(data, today, newMit)) newMit = '';
   }
 
+  function submitLit(e: SubmitEvent) {
+    e.preventDefault();
+    if (addLit(data, newLit)) newLit = '';
+  }
+
   function submitParked(e: SubmitEvent) {
     e.preventDefault();
     if (park(data, today, newParked)) newParked = '';
   }
 </script>
 
+{#snippet removeButton(list: Task[], item: Task, shown = false)}
+  <button type="button" class="icon-btn" class:shown aria-label="Remove: {item.text}" title="Remove" onclick={() => removeTask(list, item.id)}>
+    <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" /></svg>
+  </button>
+{/snippet}
+
+<!-- A parked thought waiting for a home: small admin, real work for `target` day, or nothing. -->
+{#snippet triageRow(day: string, item: Task, target: string, targetLabel: string)}
+  {@const full = (data.days[target]?.mits.length ?? 0) >= MAX_MITS}
+  <li class="row">
+    <span class="text">{item.text}</span>
+    <button type="button" class="btn sm" title="Move to least important tasks" onclick={() => parkedToLit(data, day, item.id)}>LITs</button>
+    <button
+      type="button"
+      class="btn sm"
+      disabled={full}
+      title={full ? `${targetLabel} already has ${MAX_MITS} tasks` : `Make it one of ${targetLabel.toLowerCase()}'s most important tasks`}
+      onclick={() => parkedToMit(data, day, item.id, target)}
+    >
+      {targetLabel}
+    </button>
+    {@render removeButton(data.days[day]?.parking ?? [], item, true)}
+  </li>
+{/snippet}
+
+{#snippet mitCard()}
+  <section class="card">
+    <h2>{planFirst && mits.length === 0 ? "Start here: today's most important tasks" : 'Most important tasks'}</h2>
+    <ul class="rows">
+      {#each mits as mit (mit.id)}
+        <li class="row">
+          <Check checked={mit.done} label="Done: {mit.text}" onchange={(v) => (mit.done = v)} />
+          <input
+            class="plain"
+            class:struck={mit.done}
+            aria-label="Task"
+            bind:value={mit.text}
+            onblur={() => {
+              if (!mit.text.trim()) removeTask(mits, mit.id);
+            }}
+            onkeydown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+          />
+          {#if !mit.done}
+            <button type="button" class="icon-btn" aria-label="Sprint on: {mit.text}" title="Sprint on this" onclick={() => start(mit)}>
+              <svg class="solid" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 3l6 4-6 4z" /></svg>
+            </button>
+          {/if}
+          {@render removeButton(mits, mit)}
+        </li>
+      {/each}
+      {#if mits.length < MAX_MITS}
+        <li class="row">
+          <span class="plus" aria-hidden="true">+</span>
+          <form onsubmit={submitMit}>
+            <input
+              class="plain"
+              aria-label="Add a most important task"
+              placeholder={mits.length ? 'Add another' : 'What moves you forward today? Up to 3.'}
+              bind:value={newMit}
+            />
+          </form>
+        </li>
+      {/if}
+    </ul>
+    {#if carry}
+      <button type="button" class="btn carry" onclick={() => carryOver(data, today)}>
+        Carry over {plural(carry.mits.length, 'unfinished task')} from {weekday(carry.day)}
+      </button>
+    {/if}
+  </section>
+{/snippet}
+
 <div class="stack">
   <div class="heading">
     <div>
       <h1>{weekday(today)}</h1>
       <p class="lede">{monthDay(today)}</p>
+      <p class="energy small" data-zone={zone}><span class="dot" aria-hidden="true"></span>{energy}</p>
     </div>
     {#if run > 0}
       <span class="streak num" title="Consecutive days you hit your sprint goal">{plural(run, 'day')} in a row</span>
     {/if}
   </div>
+
+  {#if stale.length}
+    <section class="card">
+      <h2>Still parked from earlier</h2>
+      <ul class="rows">
+        {#each stale as { day, item } (item.id)}
+          {@render triageRow(day, item, today, 'Today')}
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if planFirst}
+    {@render mitCard()}
+  {/if}
 
   <section class="card hero">
     <div class="tally">
@@ -83,75 +203,80 @@
         {/if}
       </div>
     </div>
-    {#if goalMet}
-      <button type="button" class="btn ghost" onclick={() => start(null)}>Run an extra sprint</button>
-    {:else}
-      <button type="button" class="btn primary lg" onclick={() => start(null)}>
-        Start sprint {stats.sprints + 1}
+    <div class="hero-actions">
+      {#if goalMet}
+        <button type="button" class="btn ghost" onclick={() => start(null)}>Run an extra sprint</button>
+      {:else}
+        <button type="button" class="btn primary lg" onclick={() => start(null)}>
+          Start sprint {stats.sprints + 1}
+        </button>
+      {/if}
+      <button type="button" class="btn ghost" title="Untimed, for an open question you have no plan for yet" onclick={() => beginThinking(data)}>
+        Think time
       </button>
-    {/if}
+    </div>
   </section>
 
+  {#if !planFirst}
+    {@render mitCard()}
+  {/if}
+
   <section class="card">
-    <h2>Most important tasks</h2>
+    <div class="card-head">
+      <h2>Least important tasks</h2>
+      {#if data.lits.some((l) => l.done)}
+        <button type="button" class="btn ghost sm" onclick={() => (data.lits = data.lits.filter((l) => !l.done))}>Clear done</button>
+      {/if}
+    </div>
     <ul class="rows">
-      {#each mits as mit (mit.id)}
+      {#each data.lits as lit (lit.id)}
         <li class="row">
-          <Check checked={mit.done} label="Done: {mit.text}" onchange={(v) => (mit.done = v)} />
+          <Check checked={lit.done} label="Done: {lit.text}" onchange={(v) => (lit.done = v)} />
           <input
             class="plain"
-            class:struck={mit.done}
-            aria-label="Task"
-            bind:value={mit.text}
+            class:struck={lit.done}
+            aria-label="Small task"
+            bind:value={lit.text}
             onblur={() => {
-              if (!mit.text.trim()) removeTask(mits, mit.id);
+              if (!lit.text.trim()) removeTask(data.lits, lit.id);
             }}
             onkeydown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
             }}
           />
-          {#if !mit.done}
-            <button type="button" class="icon-btn" aria-label="Sprint on: {mit.text}" title="Sprint on this" onclick={() => start(mit)}>
-              <svg class="solid" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 3l6 4-6 4z" /></svg>
-            </button>
-          {/if}
-          <button type="button" class="icon-btn" aria-label="Remove: {mit.text}" title="Remove" onclick={() => removeTask(mits, mit.id)}>
-            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" /></svg>
-          </button>
+          {@render removeButton(data.lits, lit)}
         </li>
       {/each}
-      {#if mits.length < MAX_MITS}
-        <li class="row">
-          <span class="plus" aria-hidden="true">+</span>
-          <form onsubmit={submitMit}>
-            <input
-              class="plain"
-              aria-label="Add a most important task"
-              placeholder={mits.length ? 'Add another' : 'What moves you forward today? Up to 3.'}
-              bind:value={newMit}
-            />
-          </form>
-        </li>
-      {/if}
+      <li class="row">
+        <span class="plus" aria-hidden="true">+</span>
+        <form onsubmit={submitLit}>
+          <input
+            class="plain"
+            aria-label="Add a least important task"
+            placeholder={data.lits.length ? 'Add another' : 'Quick admin for the gaps between classes, not your peak hours.'}
+            bind:value={newLit}
+          />
+        </form>
+      </li>
     </ul>
-    {#if carry}
-      <button type="button" class="btn carry" onclick={() => carryOver(data, today)}>
-        Carry over {plural(carry.mits.length, 'unfinished task')} from {weekday(carry.day)}
-      </button>
-    {/if}
   </section>
 
   <section class="card">
     <h2>Parking lot</h2>
+    {#if dayOver && parking.some((p) => !p.done)}
+      <p class="muted small triage-hint">The day is wrapping up. Give each thought a home.</p>
+    {/if}
     <ul class="rows">
       {#each parking as item (item.id)}
-        <li class="row">
-          <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => (item.done = v)} />
-          <span class="text" class:struck={item.done}>{item.text}</span>
-          <button type="button" class="icon-btn" aria-label="Remove: {item.text}" title="Remove" onclick={() => removeTask(parking, item.id)}>
-            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" /></svg>
-          </button>
-        </li>
+        {#if dayOver && !item.done}
+          {@render triageRow(today, item, tomorrow, 'Tomorrow')}
+        {:else}
+          <li class="row">
+            <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => (item.done = v)} />
+            <span class="text" class:struck={item.done}>{item.text}</span>
+            {@render removeButton(parking, item)}
+          </li>
+        {/if}
       {/each}
       <li class="row">
         <span class="plus" aria-hidden="true">+</span>
@@ -167,9 +292,9 @@
     </ul>
   </section>
 
-  {#if sprints.length}
+  {#if sprints.length || thinks.length}
     <section class="card">
-      <h2>Today's sprints</h2>
+      <h2>Today so far</h2>
       <ul class="rows">
         {#each sprints as sprint (sprint.id)}
           <li class="row log">
@@ -180,6 +305,13 @@
                 ? ` · ${FEELINGS[sprint.debrief.feeling - 1]}`
                 : ''}
             </span>
+          </li>
+        {/each}
+        {#each thinks as think (think.id)}
+          <li class="row log">
+            <span class="muted small num when">{timeOfDay(think.startedAt)}</span>
+            <span class="text">{think.question}</span>
+            <span class="muted small num">think time · {minutes(think.endedAt - think.startedAt)} min</span>
           </li>
         {/each}
       </ul>
@@ -194,6 +326,30 @@
     justify-content: space-between;
     gap: 12px;
     padding: 0 2px 4px;
+  }
+
+  .energy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    color: var(--muted);
+  }
+
+  .energy .dot {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--faint);
+  }
+
+  .energy[data-zone='peak'] .dot {
+    background: var(--ember);
+  }
+
+  .energy[data-zone='creative'] .dot {
+    background: var(--green);
   }
 
   .streak {
@@ -246,6 +402,20 @@
     letter-spacing: -0.01em;
   }
 
+  .hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .hero-actions .primary {
+    flex: 1;
+  }
+
+  .hero-actions .ghost {
+    height: 46px;
+  }
+
   form {
     flex: 1;
     display: flex;
@@ -260,6 +430,10 @@
   .icon-btn .solid {
     fill: currentColor;
     stroke-width: 1;
+  }
+
+  .triage-hint {
+    margin-bottom: 4px;
   }
 
   .log .when {

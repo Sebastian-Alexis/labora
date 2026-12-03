@@ -1,25 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  addLit,
   addMit,
   addStep,
   advance,
   beginSession,
+  beginThinking,
   carryOver,
   dayKey,
   dayStats,
+  DEFAULT_SETTINGS,
   emptyData,
   endBreak,
   endFocus,
+  endThinking,
+  groupEnd,
+  lastLesson,
   leftovers,
   MAX_MITS,
+  park,
+  parkedToLit,
+  parkedToMit,
   parseData,
   pauseTimer,
   remaining,
   resumeTimer,
   retreat,
   saveDebrief,
+  staleParking,
   startFocus,
+  startThinking,
   startTimer,
   streak,
   togglePause,
@@ -29,6 +40,7 @@ import type { Data, Sprint } from './types';
 const MIN = 60_000;
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const NOON = at(2026, 12, 3);
+const TODAY = '2026-12-03';
 
 function sprint(day: string, over: Partial<Sprint> = {}): Sprint {
   return {
@@ -53,8 +65,8 @@ function focusing(now = NOON): Data {
   const data = emptyData();
   addMit(data, dayKey(now), 'Ch. 5 definitions');
   beginSession(data, data.days[dayKey(now)]!.mits[0]!);
-  advance(data);
-  advance(data);
+  advance(data, dayKey(now));
+  advance(data, dayKey(now));
   startFocus(data, now);
   return data;
 }
@@ -122,10 +134,10 @@ describe('session flow', () => {
   it('will not leave scoping without a goal', () => {
     const data = emptyData();
     beginSession(data, null);
-    advance(data);
+    advance(data, TODAY);
     expect(data.session!.phase).toBe('scope');
     data.session!.goal = 'Problem set 4';
-    advance(data);
+    advance(data, TODAY);
     expect(data.session!.phase).toBe('cut');
   });
 
@@ -133,11 +145,41 @@ describe('session flow', () => {
     const data = emptyData();
     beginSession(data, null);
     data.session!.goal = 'x';
-    advance(data);
+    advance(data, TODAY);
     retreat(data);
     expect(data.session!.phase).toBe('scope');
     retreat(data);
     expect(data.session).toBeNull();
+  });
+
+  it('adds a goal typed without picking a task to today, linked to the sprint', () => {
+    const data = emptyData();
+    beginSession(data, null);
+    data.session!.goal = ' Problem set 4 ';
+    advance(data, TODAY);
+    const mits = data.days[TODAY]!.mits;
+    expect(mits).toMatchObject([{ text: 'Problem set 4', done: false }]);
+    expect(data.session!.mitId).toBe(mits[0]!.id);
+  });
+
+  it('links a typed goal to the task it already names instead of duplicating it', () => {
+    const data = emptyData();
+    addMit(data, TODAY, 'Problem set 4');
+    beginSession(data, null);
+    data.session!.goal = 'problem set 4';
+    advance(data, TODAY);
+    expect(data.days[TODAY]!.mits).toHaveLength(1);
+    expect(data.session!.mitId).toBe(data.days[TODAY]!.mits[0]!.id);
+  });
+
+  it('leaves the sprint unlinked when today already has its three tasks', () => {
+    const data = emptyData();
+    for (const t of ['a', 'b', 'c']) addMit(data, TODAY, t);
+    beginSession(data, null);
+    data.session!.goal = 'something else';
+    advance(data, TODAY);
+    expect(data.session).toMatchObject({ phase: 'cut', mitId: null });
+    expect(data.days[TODAY]!.mits).toHaveLength(3);
   });
 
   it('drops non-positive and non-numeric step estimates to "not estimated"', () => {
@@ -258,7 +300,7 @@ describe('parseData', () => {
     const parsed = parseData(
       JSON.stringify({ version: 1, days: {}, sprints: [], settings: { focusMinutes: 9000, sprintsPerDay: 'many' } }),
     );
-    expect(parsed.settings).toEqual({ sprintsPerDay: 2, focusMinutes: 90, breakMinutes: 5, sound: true });
+    expect(parsed.settings).toEqual({ ...DEFAULT_SETTINGS, focusMinutes: 90 });
     expect(parsed.session).toBeNull();
   });
 
@@ -280,5 +322,161 @@ describe('parseData', () => {
     expect(parseData(JSON.stringify(data)).session?.phase).toBe('debrief');
     saveDebrief(data, { accomplished: '', feeling: 0, improve: '' }, false, NOON + 52 * MIN);
     expect(parseData(JSON.stringify(data)).session?.phase).toBe('break');
+  });
+
+  it('loads a save from before LITs, think time and energy settings existed', () => {
+    const legacy = {
+      version: 1,
+      settings: { sprintsPerDay: 3, focusMinutes: 45, breakMinutes: 5, sound: false },
+      days: { [TODAY]: { mits: [{ id: 'a', text: 'kept', done: false }], parking: [] } },
+      sprints: [sprint(TODAY)],
+      session: null,
+    };
+    const parsed = parseData(JSON.stringify(legacy));
+    expect(parsed).toMatchObject({ lits: [], thinks: [], thinking: null, days: legacy.days });
+    expect(parsed.settings).toEqual({ ...DEFAULT_SETTINGS, sprintsPerDay: 3, focusMinutes: 45, sound: false });
+    expect(parsed.sprints).toHaveLength(1);
+  });
+
+  it('rejects a file whose newer lists are malformed', () => {
+    const base = { version: 1, days: {}, sprints: [] };
+    expect(() => parseData(JSON.stringify({ ...base, lits: [{ text: 'no id' }] }))).toThrow('not a Labora export');
+    expect(() => parseData(JSON.stringify({ ...base, thinks: 'none' }))).toThrow('not a Labora export');
+  });
+});
+
+describe('group end time', () => {
+  it('resolves a posted time to later today', () => {
+    expect(groupEnd('12:45', NOON)).toBe(at(2026, 12, 3, 12, 45));
+  });
+
+  it('rolls past midnight for a late-night sprint', () => {
+    expect(groupEnd('00:20', at(2026, 12, 3, 23, 40))).toBe(at(2026, 12, 4, 0, 20));
+  });
+
+  it('rejects times that are too close, too far, already past, or not a time', () => {
+    expect(groupEnd('12:02', NOON)).toBeNull();
+    expect(groupEnd('14:00', NOON)).toBeNull();
+    expect(groupEnd('11:30', NOON)).toBeNull();
+    expect(groupEnd('soon', NOON)).toBeNull();
+  });
+
+  it('runs the sprint exactly until the shared end and counts it as complete', () => {
+    const data = emptyData();
+    beginSession(data, null);
+    data.session!.goal = 'group work';
+    advance(data, TODAY);
+    advance(data, TODAY);
+    const end = groupEnd('12:40', NOON + 2 * MIN)!;
+    startFocus(data, NOON + 2 * MIN, end);
+    expect(remaining(data.session!.timer!, NOON + 10 * MIN)).toBe(30 * MIN);
+    endFocus(data, end);
+    expect(data.sprints[0]).toMatchObject({ completed: true, focusedMs: 38 * MIN, endedAt: end });
+  });
+});
+
+describe('energy zone on sprints', () => {
+  it('records the zone the sprint started in', () => {
+    const inDip = focusing(at(2026, 12, 3, 14, 15));
+    endFocus(inDip, at(2026, 12, 3, 15, 5));
+    expect(inDip.sprints[0]!.zone).toBe('dip');
+
+    const inPeak = focusing(at(2026, 12, 3, 9, 30));
+    endFocus(inPeak, at(2026, 12, 3, 10, 20));
+    expect(inPeak.sprints[0]!.zone).toBe('peak');
+  });
+});
+
+describe('parking lot triage', () => {
+  function parked(): Data {
+    const data = emptyData();
+    park(data, '2026-12-02', 'email TA');
+    park(data, '2026-12-02', 'already handled');
+    park(data, TODAY, 'look up Zeigarnik');
+    data.days['2026-12-02']!.parking[1]!.done = true;
+    return data;
+  }
+
+  it('surfaces only undone thoughts from earlier days as stale', () => {
+    expect(staleParking(parked(), TODAY)).toMatchObject([{ day: '2026-12-02', item: { text: 'email TA' } }]);
+  });
+
+  it('moves a thought to the LITs list', () => {
+    const data = parked();
+    parkedToLit(data, '2026-12-02', data.days['2026-12-02']!.parking[0]!.id);
+    expect(data.lits).toMatchObject([{ text: 'email TA', done: false }]);
+    expect(data.days['2026-12-02']!.parking.map((p) => p.text)).toEqual(['already handled']);
+  });
+
+  it("moves a thought to another day's tasks", () => {
+    const data = parked();
+    const id = data.days[TODAY]!.parking[0]!.id;
+    expect(parkedToMit(data, TODAY, id, '2026-12-04')).toBe(true);
+    expect(data.days['2026-12-04']!.mits).toMatchObject([{ text: 'look up Zeigarnik' }]);
+    expect(data.days[TODAY]!.parking).toEqual([]);
+  });
+
+  it('keeps the thought parked when the target day is already full', () => {
+    const data = parked();
+    for (const t of ['a', 'b', 'c']) addMit(data, '2026-12-04', t);
+    const id = data.days[TODAY]!.parking[0]!.id;
+    expect(parkedToMit(data, TODAY, id, '2026-12-04')).toBe(false);
+    expect(data.days[TODAY]!.parking).toHaveLength(1);
+    expect(data.days['2026-12-04']!.mits).toHaveLength(3);
+  });
+
+  it('ignores blank LITs', () => {
+    const data = emptyData();
+    expect(addLit(data, '  ')).toBe(false);
+    expect(data.lits).toEqual([]);
+  });
+});
+
+describe('last lesson', () => {
+  const lesson = (improve: string) => ({ debrief: { accomplished: '', feeling: 0, improve } });
+
+  it('returns the most recent non-empty answer, skipping later sprints that left it blank', () => {
+    const sprints = [sprint(TODAY, lesson('older')), sprint(TODAY, lesson('phone in the other room')), sprint(TODAY, lesson('')), sprint(TODAY)];
+    expect(lastLesson(sprints)).toBe('phone in the other room');
+  });
+
+  it('is null before any debrief has an answer', () => {
+    expect(lastLesson([sprint(TODAY)])).toBeNull();
+  });
+});
+
+describe('think time', () => {
+  it('will not start without a question, and discards an unstarted draft without logging', () => {
+    const data = emptyData();
+    beginThinking(data);
+    startThinking(data, NOON);
+    expect(data.thinking!.startedAt).toBeNull();
+    endThinking(data, NOON + MIN);
+    expect(data).toMatchObject({ thinking: null, thinks: [] });
+  });
+
+  it('logs a started session with its question, notes and span', () => {
+    const data = emptyData();
+    beginThinking(data);
+    data.thinking!.question = ' How should I structure the essay? ';
+    startThinking(data, NOON);
+    data.thinking!.notes = 'Lead with the counterexample.\n';
+    endThinking(data, NOON + 25 * MIN);
+    expect(data.thinking).toBeNull();
+    expect(data.thinks).toMatchObject([
+      {
+        day: TODAY,
+        question: 'How should I structure the essay?',
+        notes: 'Lead with the counterexample.',
+        startedAt: NOON,
+        endedAt: NOON + 25 * MIN,
+      },
+    ]);
+  });
+
+  it('cannot begin while a sprint is in progress', () => {
+    const data = focusing();
+    beginThinking(data);
+    expect(data.thinking).toBeNull();
   });
 });

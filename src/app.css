@@ -379,3 +379,44 @@ textarea.field {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------------------------------------------------------------- small pieces */
+
+.btn.sm {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.row .icon-btn.shown {
+  opacity: 1;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  margin-bottom: 4px;
+}
+
+.note {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 13.5px;
+  text-wrap: pretty;
+}
+
+.note.warn {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.note strong {
+  color: var(--fg);
+  font-weight: 600;
+}

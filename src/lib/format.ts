@@ -16,6 +16,12 @@ export function hours(ms: number): string {
 export const timeOfDay = (ts: number) =>
   new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
+/** An hour of the day as a clock label: 9 → "9 AM", 13 → "1 PM", 24 → "12 AM". */
+export const hourLabel = (hour: number) =>
+  new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: 'numeric' });
+
+export const hourSpan = (span: readonly [number, number]) => `${hourLabel(span[0])}–${hourLabel(span[1])}`;
+
 export const weekday = (key: string) =>
   keyToDate(key).toLocaleDateString([], { weekday: 'long' });
 

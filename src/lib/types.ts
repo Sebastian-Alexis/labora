@@ -1,5 +1,10 @@
 export type Phase = 'scope' | 'cut' | 'breathe' | 'focus' | 'debrief' | 'break';
 
+export type Chronotype = 'am' | 'bi' | 'pm';
+
+/** Where a moment falls in the day's energy curve. */
+export type Zone = 'peak' | 'dip' | 'creative' | 'off';
+
 export interface Task {
   id: string;
   text: string;
@@ -49,6 +54,8 @@ export interface Sprint {
   completed: boolean;
   debrief: Debrief | null;
   tookBreak: boolean;
+  /** Energy zone at the start. Absent on sprints logged before zones existed. */
+  zone?: Zone;
 }
 
 /** The sprint in progress, from scoping until the brain break ends. */
@@ -67,17 +74,43 @@ export interface Session {
   sprintId: string | null;
 }
 
+/** An untimed think-time session in progress; `startedAt` is null while the question is being written. */
+export interface Thinking {
+  question: string;
+  notes: string;
+  startedAt: number | null;
+}
+
+/** A finished think-time session. */
+export interface Think {
+  id: string;
+  day: string;
+  question: string;
+  notes: string;
+  startedAt: number;
+  endedAt: number;
+}
+
 export interface Settings {
   sprintsPerDay: number;
   focusMinutes: number;
   breakMinutes: number;
   sound: boolean;
+  chronotype: Chronotype;
+  /** Hour of day (0-23) when peak focus begins. */
+  peakStart: number;
+  /** Lead the Today page with the MIT list until the day's first sprint. */
+  morningPrompt: boolean;
 }
 
 export interface Data {
   version: 1;
   settings: Settings;
   days: Record<string, Day>;
+  /** Least Important Tasks: small admin that carries over until done. */
+  lits: Task[];
   sprints: Sprint[];
+  thinks: Think[];
   session: Session | null;
+  thinking: Thinking | null;
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import Check from '../components/Check.svelte';
-  import { advance, retreat } from '../lib/sprint';
+  import { advance, dayKey, retreat } from '../lib/sprint';
   import { data } from '../lib/store.svelte';
 
   const ITEMS = [
@@ -19,9 +19,13 @@
     else session.cut = session.cut.filter((x) => x !== id);
   }
 
+  function next() {
+    advance(data, dayKey(Date.now()));
+  }
+
   // Enter on a focused button already activates that button.
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) advance(data);
+    if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) next();
   }
 </script>
 
@@ -50,7 +54,7 @@
 
     <div class="actions">
       <button type="button" class="btn ghost" onclick={() => retreat(data)}>Back</button>
-      <button type="button" class="btn primary" onclick={() => advance(data)}>Continue</button>
+      <button type="button" class="btn primary" onclick={next}>Continue</button>
     </div>
   </div>
 {/if}

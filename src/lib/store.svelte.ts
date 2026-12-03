@@ -24,8 +24,14 @@ export function replaceData(next: Data): void {
   Object.assign(data, next);
 }
 
+// A backup carries finished work only: an in-progress sprint or think-time
+// session is tied to the moment it was running.
 export function exportJson(): string {
-  return JSON.stringify({ ...$state.snapshot(data), session: null }, null, 2);
+  return JSON.stringify({ ...$state.snapshot(data), session: null, thinking: null }, null, 2);
+}
+
+export function importJson(raw: string): void {
+  replaceData({ ...parseData(raw), session: null, thinking: null });
 }
 
 $effect.root(() => {

@@ -13,6 +13,15 @@
 
   let thought = $state('');
   let confirming = $state(false);
+  let copied = $state(false);
+
+  // For group sprints: the leader posts when the timer ends.
+  async function copyEnd() {
+    if (timer?.endsAt == null) return;
+    await navigator.clipboard.writeText(`Focus sprint ends at ${timeOfDay(timer.endsAt)}`);
+    copied = true;
+    setTimeout(() => (copied = false), 1500);
+  }
 
   function submitThought(e: SubmitEvent) {
     e.preventDefault();
@@ -72,6 +81,11 @@
         <button type="button" class="btn ghost" onclick={() => togglePause(data, Date.now())}>
           {paused ? 'Resume' : 'Pause'}
         </button>
+        {#if !paused}
+          <button type="button" class="btn ghost" title="Share with a group so everyone ends together" onclick={copyEnd}>
+            {copied ? 'Copied' : 'Copy end time'}
+          </button>
+        {/if}
         <button type="button" class="btn ghost" onclick={() => (confirming = true)}>End early</button>
       {/if}
     </div>
