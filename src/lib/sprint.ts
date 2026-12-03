@@ -19,8 +19,6 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: true,
 };
 
-const PHASES: readonly Phase[] = ['scope', 'cut', 'breathe', 'focus', 'debrief', 'break'];
-
 export function emptyData(): Data {
   return { version: 1, settings: { ...DEFAULT_SETTINGS }, days: {}, sprints: [], session: null };
 }
@@ -319,12 +317,30 @@ const isSprint = (v: unknown) =>
   typeof v.tookBreak === 'boolean' &&
   Array.isArray(v.steps);
 
-const isSession = (v: unknown) =>
-  isObj(v) &&
-  PHASES.includes(v.phase as Phase) &&
-  typeof v.goal === 'string' &&
-  Array.isArray(v.steps) &&
-  Array.isArray(v.cut);
+const isTimer = (v: unknown) =>
+  isObj(v) && Number.isFinite(v.remainingMs) && (v.endsAt === null || Number.isFinite(v.endsAt));
+
+/**
+ * A session is only worth restoring if its phase has what its screen needs;
+ * otherwise the app would reopen on a view it cannot render or leave.
+ */
+function isSession(v: unknown, sprints: unknown[]): boolean {
+  if (!isObj(v) || typeof v.goal !== 'string' || !Array.isArray(v.steps) || !Array.isArray(v.cut)) return false;
+  switch (v.phase) {
+    case 'scope':
+    case 'cut':
+    case 'breathe':
+      return true;
+    case 'focus':
+      return isTimer(v.timer) && Number.isFinite(v.startedAt) && Number.isFinite(v.plannedMs) && Number(v.plannedMs) > 0;
+    case 'debrief':
+      return sprints.some((s) => (s as Sprint).id === v.sprintId);
+    case 'break':
+      return isTimer(v.timer);
+    default:
+      return false;
+  }
+}
 
 /** Parse stored or exported JSON, rejecting anything that isn't Labora data. */
 export function parseData(raw: string): Data {
@@ -352,6 +368,6 @@ export function parseData(raw: string): Data {
     },
     days: v.days as Record<string, Day>,
     sprints: v.sprints as Sprint[],
-    session: isSession(v.session) ? (v.session as unknown as Session) : null,
+    session: isSession(v.session, v.sprints) ? (v.session as unknown as Session) : null,
   };
 }

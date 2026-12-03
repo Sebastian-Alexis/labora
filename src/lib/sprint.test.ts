@@ -261,4 +261,24 @@ describe('parseData', () => {
     expect(parsed.settings).toEqual({ sprintsPerDay: 2, focusMinutes: 90, breakMinutes: 5, sound: true });
     expect(parsed.session).toBeNull();
   });
+
+  it('drops a session whose phase is missing what its screen needs, keeping the rest', () => {
+    const base = focusing();
+    const withSession = (patch: object) => JSON.stringify({ ...base, session: { ...base.session, ...patch } });
+
+    expect(parseData(withSession({ timer: null })).session).toBeNull();
+    expect(parseData(withSession({ plannedMs: 'fifty' })).session).toBeNull();
+    expect(parseData(withSession({ phase: 'break', timer: { endsAt: 'soon' } })).session).toBeNull();
+    expect(parseData(withSession({ phase: 'debrief', timer: null, sprintId: 'gone' })).session).toBeNull();
+    expect(parseData(withSession({ phase: 'nap' })).session).toBeNull();
+    expect(parseData(withSession({ timer: null })).days).toEqual(base.days);
+  });
+
+  it('restores a debrief or break session that still points at its logged sprint', () => {
+    const data = focusing();
+    endFocus(data, NOON + 50 * MIN);
+    expect(parseData(JSON.stringify(data)).session?.phase).toBe('debrief');
+    saveDebrief(data, { accomplished: '', feeling: 0, improve: '' }, false, NOON + 52 * MIN);
+    expect(parseData(JSON.stringify(data)).session?.phase).toBe('break');
+  });
 });
