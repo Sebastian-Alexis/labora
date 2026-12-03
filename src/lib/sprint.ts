@@ -1,0 +1,357 @@
+import type { Data, Day, Debrief, Phase, Session, Settings, Sprint, Task, Timer } from './types';
+
+// Every function that takes `data` mutates it in place: `data` is the app's
+// reactive state object. Objects are always re-read from `data` after being
+// stored, because only the stored copy is reactive.
+
+export const MAX_MITS = 3;
+
+export const LIMITS = {
+  sprintsPerDay: { min: 1, max: 6, step: 1 },
+  focusMinutes: { min: 5, max: 90, step: 5 },
+  breakMinutes: { min: 1, max: 15, step: 1 },
+} as const;
+
+export const DEFAULT_SETTINGS: Settings = {
+  sprintsPerDay: 2,
+  focusMinutes: 50,
+  breakMinutes: 5,
+  sound: true,
+};
+
+const PHASES: readonly Phase[] = ['scope', 'cut', 'breathe', 'focus', 'debrief', 'break'];
+
+export function emptyData(): Data {
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, days: {}, sprints: [], session: null };
+}
+
+const uid = () => crypto.randomUUID();
+
+// ---------------------------------------------------------------- dates
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Local calendar day as YYYY-MM-DD. */
+export function dayKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function keyToDate(key: string): Date {
+  const [y = 0, m = 1, d = 1] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function addDays(key: string, n: number): string {
+  const d = keyToDate(key);
+  d.setDate(d.getDate() + n);
+  return dayKey(d.getTime());
+}
+
+/** The `n` days ending at `today`, oldest first. */
+export function lastDays(today: string, n: number): string[] {
+  return Array.from({ length: n }, (_, i) => addDays(today, i - n + 1));
+}
+
+// ---------------------------------------------------------------- timer
+
+export function startTimer(ms: number, now: number): Timer {
+  return { endsAt: now + ms, remainingMs: ms };
+}
+
+export function remaining(timer: Timer, now: number): number {
+  return timer.endsAt === null ? timer.remainingMs : Math.max(0, timer.endsAt - now);
+}
+
+export function pauseTimer(timer: Timer, now: number): Timer {
+  return { endsAt: null, remainingMs: remaining(timer, now) };
+}
+
+export function resumeTimer(timer: Timer, now: number): Timer {
+  return timer.endsAt === null ? startTimer(timer.remainingMs, now) : timer;
+}
+
+// ---------------------------------------------------------------- day lists
+
+function ensureDay(data: Data, key: string): Day {
+  if (!data.days[key]) data.days[key] = { mits: [], parking: [] };
+  return data.days[key];
+}
+
+export function addMit(data: Data, day: string, text: string): boolean {
+  const clean = text.trim();
+  const mits = ensureDay(data, day).mits;
+  if (!clean || mits.length >= MAX_MITS) return false;
+  mits.push({ id: uid(), text: clean, done: false });
+  return true;
+}
+
+export function park(data: Data, day: string, text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  ensureDay(data, day).parking.push({ id: uid(), text: clean, done: false });
+  return true;
+}
+
+export function removeTask(list: Task[], id: string): void {
+  const i = list.findIndex((t) => t.id === id);
+  if (i !== -1) list.splice(i, 1);
+}
+
+export function findMit(data: Data, id: string): Task | undefined {
+  for (const day of Object.values(data.days)) {
+    const mit = day.mits.find((m) => m.id === id);
+    if (mit) return mit;
+  }
+  return undefined;
+}
+
+/** Unfinished MITs from the most recent earlier day that had any MITs. */
+export function leftovers(data: Data, today: string): { day: string; mits: Task[] } | null {
+  const day = Object.keys(data.days)
+    .filter((k) => k < today && data.days[k]!.mits.length > 0)
+    .sort()
+    .at(-1);
+  if (!day) return null;
+  const mits = data.days[day]!.mits.filter((m) => !m.done);
+  return mits.length ? { day, mits } : null;
+}
+
+export function carryOver(data: Data, today: string): void {
+  for (const mit of leftovers(data, today)?.mits ?? []) addMit(data, today, mit.text);
+}
+
+// ---------------------------------------------------------------- session
+
+export function beginSession(data: Data, mit: Task | null): void {
+  if (data.session) return;
+  data.session = {
+    phase: 'scope',
+    mitId: mit?.id ?? null,
+    goal: mit?.text ?? '',
+    steps: [],
+    cut: [],
+    timer: null,
+    startedAt: null,
+    plannedMs: 0,
+    sprintId: null,
+  };
+}
+
+/** Link the sprint to an MIT, or unlink it when that MIT is already selected. */
+export function selectMit(session: Session, mit: Task): void {
+  if (session.mitId === mit.id) {
+    session.mitId = null;
+  } else {
+    session.mitId = mit.id;
+    session.goal = mit.text;
+  }
+}
+
+export function addStep(session: Session, text: string, minutes: number): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  session.steps.push({
+    id: uid(),
+    text: clean,
+    minutes: Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : 0,
+    done: false,
+  });
+  return true;
+}
+
+const SETUP: readonly Phase[] = ['scope', 'cut', 'breathe'];
+
+/** Step through the pre-focus phases. Scoping needs a goal before moving on. */
+export function advance(data: Data): void {
+  const s = data.session;
+  if (!s) return;
+  const i = SETUP.indexOf(s.phase);
+  if (i === -1 || i === SETUP.length - 1) return;
+  if (s.phase === 'scope' && !s.goal.trim()) return;
+  s.phase = SETUP[i + 1]!;
+}
+
+/** Step back through the pre-focus phases; backing out of scoping discards the session. */
+export function retreat(data: Data): void {
+  const s = data.session;
+  if (!s) return;
+  const i = SETUP.indexOf(s.phase);
+  if (i === -1) return;
+  if (i === 0) data.session = null;
+  else s.phase = SETUP[i - 1]!;
+}
+
+export function startFocus(data: Data, now: number): void {
+  const s = data.session;
+  if (!s || s.phase !== 'breathe') return;
+  s.plannedMs = data.settings.focusMinutes * 60_000;
+  s.timer = startTimer(s.plannedMs, now);
+  s.startedAt = now;
+  s.phase = 'focus';
+}
+
+export function togglePause(data: Data, now: number): void {
+  const s = data.session;
+  if (!s?.timer) return;
+  s.timer = s.timer.endsAt === null ? resumeTimer(s.timer, now) : pauseTimer(s.timer, now);
+}
+
+/**
+ * Log the sprint and move to the debrief. Works both when the timer has run
+ * out (possibly a while ago, if the app was closed) and when ending early.
+ */
+export function endFocus(data: Data, now: number): void {
+  const s = data.session;
+  if (!s || s.phase !== 'focus' || !s.timer || s.startedAt === null) return;
+  const left = remaining(s.timer, now);
+  const sprint: Sprint = {
+    id: uid(),
+    day: dayKey(s.startedAt),
+    mitId: s.mitId,
+    goal: s.goal.trim(),
+    steps: s.steps.map((step) => ({ ...step })),
+    plannedMs: s.plannedMs,
+    focusedMs: s.plannedMs - left,
+    startedAt: s.startedAt,
+    endedAt: s.timer.endsAt !== null && left === 0 ? s.timer.endsAt : now,
+    completed: left === 0,
+    debrief: null,
+    tookBreak: false,
+  };
+  data.sprints.push(sprint);
+  s.sprintId = sprint.id;
+  s.timer = null;
+  s.phase = 'debrief';
+}
+
+export function sessionSprint(data: Data): Sprint | undefined {
+  const id = data.session?.sprintId;
+  return id ? data.sprints.find((x) => x.id === id) : undefined;
+}
+
+export function saveDebrief(data: Data, debrief: Debrief, mitDone: boolean, now: number): void {
+  const s = data.session;
+  const sprint = sessionSprint(data);
+  if (!s || s.phase !== 'debrief' || !sprint) return;
+  sprint.debrief = {
+    accomplished: debrief.accomplished.trim(),
+    feeling: debrief.feeling,
+    improve: debrief.improve.trim(),
+  };
+  if (mitDone && s.mitId) {
+    const mit = findMit(data, s.mitId);
+    if (mit) mit.done = true;
+  }
+  s.timer = startTimer(data.settings.breakMinutes * 60_000, now);
+  s.phase = 'break';
+}
+
+export function endBreak(data: Data, took: boolean): void {
+  const s = data.session;
+  const sprint = sessionSprint(data);
+  if (!s || s.phase !== 'break') return;
+  if (sprint) sprint.tookBreak = took;
+  data.session = null;
+}
+
+// ---------------------------------------------------------------- stats
+
+export interface DayStats {
+  /** Sprints whose timer ran to zero. */
+  sprints: number;
+  breaks: number;
+  /** Includes time from sprints that were ended early. */
+  focusedMs: number;
+}
+
+export function dayStats(sprints: Sprint[], day: string): DayStats {
+  const stats: DayStats = { sprints: 0, breaks: 0, focusedMs: 0 };
+  for (const s of sprints) {
+    if (s.day !== day) continue;
+    if (s.completed) stats.sprints++;
+    if (s.tookBreak) stats.breaks++;
+    stats.focusedMs += s.focusedMs;
+  }
+  return stats;
+}
+
+/**
+ * Consecutive days that met the daily sprint goal. Today counts once its goal
+ * is met; until then the streak that ended yesterday is still alive.
+ */
+export function streak(sprints: Sprint[], goal: number, today: string): number {
+  const met = (day: string) => dayStats(sprints, day).sprints >= goal;
+  let day = met(today) ? today : addDays(today, -1);
+  let n = 0;
+  while (met(day)) {
+    n++;
+    day = addDays(day, -1);
+  }
+  return n;
+}
+
+// ---------------------------------------------------------------- persistence
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function clampSetting(v: unknown, key: keyof typeof LIMITS): number {
+  const { min, max } = LIMITS[key];
+  return typeof v === 'number' && Number.isFinite(v)
+    ? Math.min(max, Math.max(min, Math.round(v)))
+    : DEFAULT_SETTINGS[key];
+}
+
+const isTask = (v: unknown) =>
+  isObj(v) && typeof v.id === 'string' && typeof v.text === 'string' && typeof v.done === 'boolean';
+
+const isSprint = (v: unknown) =>
+  isObj(v) &&
+  typeof v.id === 'string' &&
+  typeof v.day === 'string' &&
+  typeof v.goal === 'string' &&
+  typeof v.focusedMs === 'number' &&
+  typeof v.plannedMs === 'number' &&
+  typeof v.startedAt === 'number' &&
+  typeof v.endedAt === 'number' &&
+  typeof v.completed === 'boolean' &&
+  typeof v.tookBreak === 'boolean' &&
+  Array.isArray(v.steps);
+
+const isSession = (v: unknown) =>
+  isObj(v) &&
+  PHASES.includes(v.phase as Phase) &&
+  typeof v.goal === 'string' &&
+  Array.isArray(v.steps) &&
+  Array.isArray(v.cut);
+
+/** Parse stored or exported JSON, rejecting anything that isn't Labora data. */
+export function parseData(raw: string): Data {
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    throw new Error('That file is not valid JSON.');
+  }
+  const bad = new Error('That file is not a Labora export.');
+  if (!isObj(v) || v.version !== 1 || !isObj(v.days) || !Array.isArray(v.sprints)) throw bad;
+  if (!v.sprints.every(isSprint)) throw bad;
+  for (const day of Object.values(v.days)) {
+    if (!isObj(day) || !Array.isArray(day.mits) || !Array.isArray(day.parking)) throw bad;
+    if (!day.mits.every(isTask) || !day.parking.every(isTask)) throw bad;
+  }
+  const settings = isObj(v.settings) ? v.settings : {};
+  return {
+    version: 1,
+    settings: {
+      sprintsPerDay: clampSetting(settings.sprintsPerDay, 'sprintsPerDay'),
+      focusMinutes: clampSetting(settings.focusMinutes, 'focusMinutes'),
+      breakMinutes: clampSetting(settings.breakMinutes, 'breakMinutes'),
+      sound: typeof settings.sound === 'boolean' ? settings.sound : DEFAULT_SETTINGS.sound,
+    },
+    days: v.days as Record<string, Day>,
+    sprints: v.sprints as Sprint[],
+    session: isSession(v.session) ? (v.session as unknown as Session) : null,
+  };
+}

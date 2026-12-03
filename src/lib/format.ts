@@ -1,0 +1,33 @@
+import { keyToDate } from './sprint';
+
+/** m:ss, rounding up so the display reaches 0:00 exactly when time is up. */
+export function countdown(ms: number): string {
+  const total = Math.ceil(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+export const minutes = (ms: number) => Math.round(ms / 60_000);
+
+export function hours(ms: number): string {
+  const h = ms / 3_600_000;
+  return h >= 10 ? String(Math.round(h)) : h.toFixed(1).replace(/\.0$/, '');
+}
+
+export const timeOfDay = (ts: number) =>
+  new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+export const weekday = (key: string) =>
+  keyToDate(key).toLocaleDateString([], { weekday: 'long' });
+
+export const weekdayInitial = (key: string) =>
+  keyToDate(key).toLocaleDateString([], { weekday: 'narrow' });
+
+export const monthDay = (key: string) =>
+  keyToDate(key).toLocaleDateString([], { month: 'long', day: 'numeric' });
+
+export const shortDate = (key: string) =>
+  keyToDate(key).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+
+export const FEELINGS = ['Drained', 'Low', 'Okay', 'Good', 'Great'] as const;
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
