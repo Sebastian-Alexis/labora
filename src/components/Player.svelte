@@ -64,11 +64,21 @@
     padding: 8px 16px 8px 10px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    background: var(--surface);
     box-shadow: var(--shadow);
-    backdrop-filter: blur(20px) saturate(1.6);
-    -webkit-backdrop-filter: blur(20px) saturate(1.6);
     transform: translateX(-50%);
+  }
+
+  /* Frosted glass only where the browser can blur what is behind it and the
+     user hasn't asked for less transparency; otherwise the bar stays solid. */
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media not (prefers-reduced-transparency: reduce) {
+      .player {
+        background: color-mix(in srgb, var(--surface) 82%, transparent);
+        backdrop-filter: blur(20px) saturate(1.6);
+        -webkit-backdrop-filter: blur(20px) saturate(1.6);
+      }
+    }
   }
 
   .buttons {
