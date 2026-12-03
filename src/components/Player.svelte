@@ -1,5 +1,6 @@
 <script lang="ts">
   import { next, player, previous, toggle } from '../lib/album.svelte';
+  import { trackTime } from '../lib/format';
   import { data } from '../lib/store.svelte';
 </script>
 
@@ -22,12 +23,18 @@
     </div>
 
     <div class="now">
-      {#if player.error}
-        <span class="title error">{player.error}</span>
-      {:else}
-        <span class="title">{player.titles[player.index]}</span>
-      {/if}
-      <span class="count num">{player.index + 1} of {player.titles.length}</span>
+      <div class="line">
+        {#if player.error}
+          <span class="title error">{player.error}</span>
+        {:else}
+          <span class="title">{player.titles[player.index]}</span>
+        {/if}
+        <span class="count num">{player.index + 1} of {player.titles.length}</span>
+        <span class="clock num">{trackTime(player.time)}{player.duration ? ` / ${trackTime(player.duration)}` : ''}</span>
+      </div>
+      <div class="progress" aria-hidden="true">
+        <span style:width="{player.duration ? Math.min(100, (player.time / player.duration) * 100) : 0}%"></span>
+      </div>
     </div>
 
     <input
@@ -57,7 +64,7 @@
     padding: 8px 16px 8px 10px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
     box-shadow: var(--shadow);
     backdrop-filter: blur(20px) saturate(1.6);
     -webkit-backdrop-filter: blur(20px) saturate(1.6);
@@ -115,10 +122,39 @@
 
   .now {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
+    flex-direction: column;
+    gap: 5px;
     flex: 1;
     min-width: 0;
+  }
+
+  .line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .clock {
+    flex: none;
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .progress {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--sunken);
+    overflow: hidden;
+  }
+
+  .progress span {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent);
+    transition: width 0.25s linear;
   }
 
   .title {

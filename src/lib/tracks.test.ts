@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { albumOrder, isAudio, trackTitle } from './tracks';
+import { albumOrder, isAudio, savedPosition, trackTitle } from './tracks';
 
 const named = (...names: string[]) => names.map((name) => ({ name }));
 
@@ -37,6 +37,25 @@ describe('trackTitle', () => {
 
   it('leaves an unnumbered name alone', () => {
     expect(trackTitle('Weightless.opus')).toBe('Weightless');
+  });
+});
+
+describe('savedPosition', () => {
+  it('restores a position inside the album', () => {
+    expect(savedPosition('{"index":4,"time":83.5}', 12)).toEqual({ index: 4, time: 83.5 });
+  });
+
+  it('ignores a position past the end of a shorter album', () => {
+    expect(savedPosition('{"index":4,"time":83.5}', 4)).toBeNull();
+  });
+
+  it('ignores missing, corrupt or nonsensical values', () => {
+    expect(savedPosition(null, 12)).toBeNull();
+    expect(savedPosition('{oops', 12)).toBeNull();
+    expect(savedPosition('{"index":1.5,"time":3}', 12)).toBeNull();
+    expect(savedPosition('{"index":1,"time":-3}', 12)).toBeNull();
+    expect(savedPosition('{"index":"1","time":3}', 12)).toBeNull();
+    expect(savedPosition('{"index":0,"time":0}', 0)).toBeNull();
   });
 });
 

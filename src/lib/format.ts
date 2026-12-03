@@ -6,6 +6,12 @@ export function countdown(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** Elapsed or total track time as m:ss, rounding down like every music player. */
+export function trackTime(seconds: number): string {
+  const total = Math.floor(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
 export const minutes = (ms: number) => Math.round(ms / 60_000);
 
 export function hours(ms: number): string {

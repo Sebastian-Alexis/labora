@@ -22,7 +22,7 @@ The goal is two hours of real study a day, run as two focus sprints, and then st
 - **Think time.** An untimed session around one open question, for problems where you don't have a plan yet.
 - **Group sprints.** Match a posted end time before starting, or copy yours to share.
 - **Calendar blocks.** Settings exports a daily repeating block per sprint as an `.ics` file, starting at your peak.
-- **Focus album.** Load one album's audio files in Settings and a small player appears at the bottom: play from the start, back, forward, volume. It loops, and the Mac's media keys work.
+- **Focus album.** Load one album's audio files in Settings and a small player appears at the bottom: play, back, forward, volume, and a progress line. It remembers the track and position between visits, loops at the end, and answers the Mac's media keys.
 
 History shows your streak, past debriefs, and think-time notes.
 

@@ -1,5 +1,5 @@
 import { data } from './store.svelte';
-import { albumOrder, isAudio, trackTitle } from './tracks';
+import { albumOrder, isAudio, savedPosition, trackTitle, type Position } from './tracks';
 
 // The focus album lives in IndexedDB on this device only. It is never part of
 // the exported backup and never leaves the browser.
@@ -12,6 +12,8 @@ interface StoredTrack {
 
 const DB = 'labora-album';
 const STORE = 'tracks';
+/** Where playback stopped, so the album picks up there after a reload. */
+const POSITION_KEY = 'labora:album-position';
 
 /** Presses of "back" within this many seconds of a track's start go to the previous track instead of restarting. */
 const RESTART_AFTER_SECONDS = 3;
@@ -40,6 +42,9 @@ export const player = $state({
   titles: [] as string[],
   index: 0,
   playing: false,
+  /** Seconds into the current track, and its length (0 until known). */
+  time: 0,
+  duration: 0,
   error: '',
 });
 
@@ -47,18 +52,29 @@ const audio = new Audio();
 let blobs: Blob[] = [];
 let url: string | null = null;
 
-function cue(index: number): void {
+function remember(position: Position): void {
+  localStorage.setItem(POSITION_KEY, JSON.stringify(position));
+}
+
+/** Load a track, ready to play from `time` seconds in. */
+function cue(index: number, time = 0): void {
   if (url) URL.revokeObjectURL(url);
   url = URL.createObjectURL(blobs[index]!);
   audio.src = url;
+  // Set before the track has loaded, this becomes where playback starts.
+  audio.currentTime = time;
   player.index = index;
+  player.time = time;
+  player.duration = 0;
   player.error = '';
+  remember({ index, time });
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: player.titles[index], album: 'Focus album' });
   }
 }
 
-function adopt(tracks: StoredTrack[]): void {
+/** Swap in a set of tracks, cued at `resume` when given and otherwise unstarted. */
+function adopt(tracks: StoredTrack[], resume: Position | null): void {
   audio.pause();
   audio.removeAttribute('src');
   if (url) URL.revokeObjectURL(url);
@@ -66,10 +82,14 @@ function adopt(tracks: StoredTrack[]): void {
   blobs = tracks.map((t) => t.blob);
   player.titles = tracks.map((t) => trackTitle(t.name));
   player.index = 0;
+  player.time = 0;
+  player.duration = 0;
   player.error = '';
+  if (resume) cue(resume.index, resume.time);
+  else localStorage.removeItem(POSITION_KEY);
 }
 
-/** Play from the start of the album, or pause and resume where it is. */
+/** Play from where the album was left (the start, the first time), or pause. */
 export function toggle(): void {
   if (!blobs.length) return;
   if (!audio.paused) return audio.pause();
@@ -107,18 +127,28 @@ export async function setAlbum(files: File[]): Promise<void> {
   });
   // Without this the browser may evict the album when disk space runs low.
   void navigator.storage?.persist?.();
-  adopt(tracks);
+  adopt(tracks, null);
 }
 
 export async function removeAlbum(): Promise<void> {
   await transact('readwrite', (store) => {
     store.clear();
   });
-  adopt([]);
+  adopt([], null);
 }
 
 audio.addEventListener('play', () => (player.playing = true));
 audio.addEventListener('pause', () => (player.playing = false));
+audio.addEventListener('durationchange', () => {
+  player.duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+});
+audio.addEventListener('timeupdate', () => {
+  if (!url) return;
+  // The event fires several times a second; saving once per second is plenty.
+  const second = Math.floor(audio.currentTime) !== Math.floor(player.time);
+  player.time = audio.currentTime;
+  if (second) remember({ index: player.index, time: audio.currentTime });
+});
 audio.addEventListener('ended', () => {
   cue((player.index + 1) % blobs.length);
   void audio.play();
@@ -141,6 +171,9 @@ $effect.root(() => {
   });
 });
 
-transact<StoredTrack[]>('readonly', (store) => store.getAll()).then(adopt, () => {
-  // No readable album; the player simply stays hidden until one is loaded.
-});
+transact<StoredTrack[]>('readonly', (store) => store.getAll()).then(
+  (tracks) => adopt(tracks, savedPosition(localStorage.getItem(POSITION_KEY), tracks.length)),
+  () => {
+    // No readable album; the player simply stays hidden until one is loaded.
+  },
+);

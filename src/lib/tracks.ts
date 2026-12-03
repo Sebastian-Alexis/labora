@@ -14,6 +14,27 @@ export function albumOrder<T extends { name: string }>(files: T[]): T[] {
   return [...files].sort((a, b) => byName.compare(a.name, b.name));
 }
 
+/** A place in the album: which track, and how many seconds into it. */
+export interface Position {
+  index: number;
+  time: number;
+}
+
+/** The stored playback position, if it still points into an album of `trackCount` tracks. */
+export function savedPosition(raw: string | null, trackCount: number): Position | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(raw ?? 'null');
+  } catch {
+    return null;
+  }
+  if (typeof v !== 'object' || v === null) return null;
+  const { index, time } = v as Record<string, unknown>;
+  const valid =
+    Number.isInteger(index) && (index as number) >= 0 && (index as number) < trackCount && Number.isFinite(time) && (time as number) >= 0;
+  return valid ? { index: index as number, time: time as number } : null;
+}
+
 /** A display title from a file name: no extension, no leading track or disc number. */
 export function trackTitle(fileName: string): string {
   const base = fileName.replace(AUDIO_EXTENSION, '');
