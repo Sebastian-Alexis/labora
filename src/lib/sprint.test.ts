@@ -479,4 +479,14 @@ describe('think time', () => {
     beginThinking(data);
     expect(data.thinking).toBeNull();
   });
+
+  it('blocks a sprint from starting until the think session ends', () => {
+    const data = emptyData();
+    beginThinking(data);
+    beginSession(data, null);
+    expect(data.session).toBeNull();
+    endThinking(data, NOON);
+    beginSession(data, null);
+    expect(data.session?.phase).toBe('scope');
+  });
 });

@@ -168,7 +168,7 @@ export function carryOver(data: Data, today: string): void {
 // ---------------------------------------------------------------- session
 
 export function beginSession(data: Data, mit: Task | null): void {
-  if (data.session) return;
+  if (data.session || data.thinking) return;
   data.session = {
     phase: 'scope',
     mitId: mit?.id ?? null,
