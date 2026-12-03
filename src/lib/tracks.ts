@@ -1,0 +1,22 @@
+const AUDIO_EXTENSION = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|aiff?|webm)$/i;
+
+/** Browsers leave `type` empty for formats they don't recognise, so the extension counts too. */
+export function isAudio(file: { name: string; type: string }): boolean {
+  return file.type.startsWith('audio/') || AUDIO_EXTENSION.test(file.name);
+}
+
+/**
+ * Album order from file names: "2 Intro" before "10 Outro", and disc 1 before
+ * disc 2 when names carry a disc prefix like "1-03" or "2-01".
+ */
+export function albumOrder<T extends { name: string }>(files: T[]): T[] {
+  const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  return [...files].sort((a, b) => byName.compare(a.name, b.name));
+}
+
+/** A display title from a file name: no extension, no leading track or disc number. */
+export function trackTitle(fileName: string): string {
+  const base = fileName.replace(AUDIO_EXTENSION, '');
+  const title = base.replace(/^\s*\d{1,3}(\s*-\s*\d{1,3})?\s*[-–.)_\s]\s*/, '').trim();
+  return title || base;
+}

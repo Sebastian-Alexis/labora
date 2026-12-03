@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chronotype: 'bi',
   peakStart: 9,
   morningPrompt: true,
+  volume: 0.6,
 };
 
 export function emptyData(): Data {
@@ -496,6 +497,10 @@ export function parseData(raw: string): Data {
       peakStart: clampSetting(settings.peakStart, 'peakStart'),
       morningPrompt:
         typeof settings.morningPrompt === 'boolean' ? settings.morningPrompt : DEFAULT_SETTINGS.morningPrompt,
+      volume:
+        typeof settings.volume === 'number' && settings.volume >= 0 && settings.volume <= 1
+          ? settings.volume
+          : DEFAULT_SETTINGS.volume,
     },
     days: v.days as Record<string, Day>,
     lits: lits as Task[],

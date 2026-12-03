@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fade, fly } from 'svelte/transition';
+  import Player from './components/Player.svelte';
   import { chime, notify, primeAudio } from './lib/alert';
   import { countdown } from './lib/format';
   import { endFocus, remaining } from './lib/sprint';
@@ -121,12 +122,14 @@
   </main>
 </div>
 
+<Player />
+
 <style>
   .app {
     max-width: 620px;
     min-height: 100dvh;
     margin: 0 auto;
-    padding: 18px 20px 72px;
+    padding: 18px 20px 104px;
   }
 
   header {

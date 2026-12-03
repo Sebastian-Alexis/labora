@@ -101,6 +101,8 @@ export interface Settings {
   peakStart: number;
   /** Lead the Today page with the MIT list until the day's first sprint. */
   morningPrompt: boolean;
+  /** Focus album volume, 0 to 1. */
+  volume: number;
 }
 
 export interface Data {

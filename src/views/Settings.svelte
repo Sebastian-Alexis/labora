@@ -5,6 +5,7 @@
   import { sprintBlocksIcs } from '../lib/calendar';
   import { CHRONOTYPES, windows } from '../lib/energy';
   import { hourLabel, hourSpan } from '../lib/format';
+  import { player, removeAlbum, setAlbum } from '../lib/album.svelte';
   import { dayKey, emptyData, LIMITS } from '../lib/sprint';
   import { data, exportJson, importJson, replaceData } from '../lib/store.svelte';
 
@@ -15,6 +16,20 @@
   let importError = $state('');
   let erasing = $state(false);
   let picker: HTMLInputElement;
+  let albumPicker: HTMLInputElement;
+  let albumError = $state('');
+
+  async function chooseAlbum() {
+    const files = [...(albumPicker.files ?? [])];
+    albumPicker.value = '';
+    if (!files.length) return;
+    try {
+      await setAlbum(files);
+      albumError = '';
+    } catch (e) {
+      albumError = e instanceof Error ? e.message : 'Could not store those files.';
+    }
+  }
 
   function download(name: string, type: string, content: string) {
     const url = URL.createObjectURL(new Blob([content], { type }));
@@ -106,6 +121,27 @@
         Download .ics
       </button>
     </div>
+  </section>
+
+  <section class="card">
+    <h2>Focus album</h2>
+    <p class="muted small about">
+      One album, played start to finish in file-name order, from the player at the bottom of the window. The files stay in this
+      browser on this device; they are not uploaded and are not part of the backup.
+    </p>
+    <div class="setting">
+      <span class="num">{player.titles.length ? `${player.titles.length} tracks loaded` : 'No album loaded'}</span>
+      <div class="inline">
+        {#if player.titles.length}
+          <button type="button" class="btn danger" onclick={removeAlbum}>Remove</button>
+        {/if}
+        <button type="button" class="btn" onclick={() => albumPicker.click()}>{player.titles.length ? 'Replace' : 'Choose files'}</button>
+        <input type="file" accept="audio/*,.flac,.m4a,.opus" multiple hidden bind:this={albumPicker} onchange={chooseAlbum} />
+      </div>
+    </div>
+    {#if albumError}
+      <p class="error small" role="alert">{albumError}</p>
+    {/if}
   </section>
 
   <section class="card">
