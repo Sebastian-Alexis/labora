@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { slide } from 'svelte/transition';
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
@@ -61,17 +60,17 @@
   let newParked = $state('');
 
   // A ticked item lingers briefly, fading, so a mis-click can be undone; then
-  // it leaves the list. LITs and parked thoughts are deleted at that point.
-  // MITs are kept as the day's record and tucked behind a "done" toggle.
+  // it leaves the list. Nothing is deleted: each list keeps its done items
+  // behind a "Show n done" toggle.
   const FADE_MS = 4000;
   const collapse = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180 };
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   let fading = $state<string[]>([]);
-  let showDone = $state(false);
+  const show = $state({ mits: false, lits: false, parking: false });
   const onScreen = (item: Task) => !item.done || fading.includes(item.id);
-  const doneMits = $derived(mits.filter((m) => !onScreen(m)).length);
+  const tuckedAway = (list: Task[]) => list.filter((item) => !onScreen(item)).length;
 
-  function tick(item: Task, done: boolean, deleteFrom: Task[] | null) {
+  function tick(item: Task, done: boolean) {
     item.done = done;
     clearTimeout(timers.get(item.id));
     fading = fading.filter((id) => id !== item.id);
@@ -79,19 +78,9 @@
     fading.push(item.id);
     timers.set(
       item.id,
-      setTimeout(() => {
-        fading = fading.filter((id) => id !== item.id);
-        if (deleteFrom) removeTask(deleteFrom, item.id);
-      }, FADE_MS),
+      setTimeout(() => (fading = fading.filter((id) => id !== item.id)), FADE_MS),
     );
   }
-
-  // Anything ticked elsewhere (a LIT sprint) or just before a reload has had its moment.
-  onMount(() => {
-    data.lits = data.lits.filter((l) => !l.done);
-    const day = data.days[dayKey(Date.now())];
-    if (day) day.parking = day.parking.filter((p) => !p.done);
-  });
 
   function start(mit: Task | null) {
     beginSession(data, mit ?? mits.find((m) => !m.done) ?? null);
@@ -142,9 +131,9 @@
   <section class="card">
     <h2>{planFirst && mits.length === 0 ? "Start here: today's most important tasks" : 'Most important tasks'}</h2>
     <ul class="rows">
-      {#each mits.filter((m) => showDone || onScreen(m)) as mit (mit.id)}
+      {#each mits.filter((m) => show.mits || onScreen(m)) as mit (mit.id)}
         <li class="row" class:fading={fading.includes(mit.id)} out:slide={collapse}>
-          <Check checked={mit.done} label="Done: {mit.text}" onchange={(v) => tick(mit, v, null)} />
+          <Check checked={mit.done} label="Done: {mit.text}" onchange={(v) => tick(mit, v)} />
           <input
             class="plain"
             class:struck={mit.done}
@@ -179,17 +168,21 @@
         </li>
       {/if}
     </ul>
-    {#if doneMits}
-      <button type="button" class="btn ghost sm done-toggle num" onclick={() => (showDone = !showDone)}>
-        {showDone ? 'Hide' : 'Show'} {doneMits} done
-      </button>
-    {/if}
+    {@render doneToggle('mits', tuckedAway(mits))}
     {#if carry}
       <button type="button" class="btn carry" onclick={() => carryOver(data, today)}>
         Carry over {plural(carry.mits.length, 'unfinished task')} from {weekday(carry.day)}
       </button>
     {/if}
   </section>
+{/snippet}
+
+{#snippet doneToggle(list: 'mits' | 'lits' | 'parking', count: number)}
+  {#if count}
+    <button type="button" class="btn ghost sm done-toggle num" onclick={() => (show[list] = !show[list])}>
+      {show[list] ? 'Hide' : 'Show'} {count} done
+    </button>
+  {/if}
 {/snippet}
 
 <div class="stack">
@@ -279,9 +272,9 @@
       </div>
     </div>
     <ul class="rows">
-      {#each data.lits.filter(onScreen) as lit (lit.id)}
+      {#each data.lits.filter((l) => show.lits || onScreen(l)) as lit (lit.id)}
         <li class="row" class:fading={fading.includes(lit.id)} out:slide={collapse}>
-          <Check checked={lit.done} label="Done: {lit.text}" onchange={(v) => tick(lit, v, data.lits)} />
+          <Check checked={lit.done} label="Done: {lit.text}" onchange={(v) => tick(lit, v)} />
           <input
             class="plain"
             class:struck={lit.done}
@@ -309,6 +302,10 @@
         </form>
       </li>
     </ul>
+    {@render doneToggle('lits', tuckedAway(data.lits))}
+    {#if show.lits && tuckedAway(data.lits)}
+      <button type="button" class="btn ghost sm done-toggle" onclick={() => (data.lits = data.lits.filter(onScreen))}>Clear done</button>
+    {/if}
   </section>
 
   <section class="card">
@@ -317,12 +314,12 @@
       <p class="muted small triage-hint">The day is wrapping up. Give each thought a home.</p>
     {/if}
     <ul class="rows">
-      {#each parking.filter(onScreen) as item (item.id)}
+      {#each parking.filter((p) => show.parking || onScreen(p)) as item (item.id)}
         {#if dayOver && !item.done}
           {@render triageRow(today, item, tomorrow, 'Tomorrow')}
         {:else}
           <li class="row" class:fading={fading.includes(item.id)} out:slide={collapse}>
-            <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => tick(item, v, parking)} />
+            <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => tick(item, v)} />
             <span class="text" class:struck={item.done}>{item.text}</span>
             {@render removeButton(parking, item)}
           </li>
@@ -340,6 +337,7 @@
         </form>
       </li>
     </ul>
+    {@render doneToggle('parking', tuckedAway(parking))}
   </section>
 
   {#if sprints.length || thinks.length || litSprints.length}
