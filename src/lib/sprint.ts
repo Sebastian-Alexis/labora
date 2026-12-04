@@ -571,30 +571,32 @@ export function parseData(raw: string): Data {
   if (!Array.isArray(lits) || !lits.every(isTask)) throw bad;
   if (!Array.isArray(thinks) || !thinks.every(isThink)) throw bad;
   if (!Array.isArray(litSprints) || !litSprints.every(isLitSprint)) throw bad;
-  const settings = isObj(v.settings) ? v.settings : {};
+  const stored = isObj(v.settings) ? v.settings : {};
+  const settings: Settings = {
+    sprintsPerDay: clampSetting(stored.sprintsPerDay, 'sprintsPerDay'),
+    focusMinutes: clampSetting(stored.focusMinutes, 'focusMinutes'),
+    breakMinutes: clampSetting(stored.breakMinutes, 'breakMinutes'),
+    sound: typeof stored.sound === 'boolean' ? stored.sound : DEFAULT_SETTINGS.sound,
+    chronotype: CHRONOTYPES.find((c) => c.id === stored.chronotype)?.id ?? DEFAULT_SETTINGS.chronotype,
+    peakStart: clampSetting(stored.peakStart, 'peakStart'),
+    morningPrompt: typeof stored.morningPrompt === 'boolean' ? stored.morningPrompt : DEFAULT_SETTINGS.morningPrompt,
+    volume:
+      typeof stored.volume === 'number' && stored.volume >= 0 && stored.volume <= 1
+        ? stored.volume
+        : DEFAULT_SETTINGS.volume,
+  };
   return {
     version: 1,
-    settings: {
-      sprintsPerDay: clampSetting(settings.sprintsPerDay, 'sprintsPerDay'),
-      focusMinutes: clampSetting(settings.focusMinutes, 'focusMinutes'),
-      breakMinutes: clampSetting(settings.breakMinutes, 'breakMinutes'),
-      sound: typeof settings.sound === 'boolean' ? settings.sound : DEFAULT_SETTINGS.sound,
-      chronotype: CHRONOTYPES.find((c) => c.id === settings.chronotype)?.id ?? DEFAULT_SETTINGS.chronotype,
-      peakStart: clampSetting(settings.peakStart, 'peakStart'),
-      morningPrompt:
-        typeof settings.morningPrompt === 'boolean' ? settings.morningPrompt : DEFAULT_SETTINGS.morningPrompt,
-      volume:
-        typeof settings.volume === 'number' && settings.volume >= 0 && settings.volume <= 1
-          ? settings.volume
-          : DEFAULT_SETTINGS.volume,
-    },
+    settings,
     days: v.days as Record<string, Day>,
     lits: lits as Task[],
-    // Sprints logged under an older, stricter rule are re-judged by the current
-    // one, so history and streaks agree with how sprints count today.
+    // Sprints logged before a rule or field existed are brought up to date, so
+    // history and streaks agree with how sprints are judged today. An older
+    // sprint's energy zone can only be placed by the current peak hours.
     sprints: (v.sprints as Sprint[]).map((s) => ({
       ...s,
       completed: s.completed || counts(s.plannedMs, s.plannedMs - s.focusedMs),
+      zone: s.zone ?? zoneAt(settings.peakStart, s.startedAt),
     })),
     thinks: thinks as Think[],
     litSprints: litSprints as LitSprint[],

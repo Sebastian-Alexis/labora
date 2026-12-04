@@ -377,6 +377,19 @@ describe('parseData', () => {
     expect(streak(parsed.sprints, 2, TODAY)).toBe(1);
   });
 
+  it('places sprints logged before energy zones existed, keeping any zone already recorded', () => {
+    const stored = [
+      sprint(TODAY, { id: 'old-dip', startedAt: at(2026, 12, 3, 14, 15) }),
+      sprint(TODAY, { id: 'old-peak', startedAt: at(2026, 12, 3, 9, 30) }),
+      sprint(TODAY, { id: 'recorded', startedAt: at(2026, 12, 3, 14, 15), zone: 'peak' }),
+    ];
+    const parsed = parseData(JSON.stringify({ version: 1, days: {}, sprints: stored }));
+    expect(parsed.sprints.map((s) => s.zone)).toEqual(['dip', 'peak', 'peak']);
+
+    const shifted = parseData(JSON.stringify({ version: 1, days: {}, sprints: stored, settings: { peakStart: 12 } }));
+    expect(shifted.sprints[0]!.zone).toBe('peak');
+  });
+
   it('loads a save from before LITs, think time and energy settings existed', () => {
     const legacy = {
       version: 1,
