@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { slide } from 'svelte/transition';
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
   import { windows, zoneAt } from '../lib/energy';
@@ -58,6 +60,39 @@
   let newLit = $state('');
   let newParked = $state('');
 
+  // A ticked item lingers briefly, fading, so a mis-click can be undone; then
+  // it leaves the list. LITs and parked thoughts are deleted at that point.
+  // MITs are kept as the day's record and tucked behind a "done" toggle.
+  const FADE_MS = 4000;
+  const collapse = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180 };
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  let fading = $state<string[]>([]);
+  let showDone = $state(false);
+  const onScreen = (item: Task) => !item.done || fading.includes(item.id);
+  const doneMits = $derived(mits.filter((m) => !onScreen(m)).length);
+
+  function tick(item: Task, done: boolean, deleteFrom: Task[] | null) {
+    item.done = done;
+    clearTimeout(timers.get(item.id));
+    fading = fading.filter((id) => id !== item.id);
+    if (!done) return;
+    fading.push(item.id);
+    timers.set(
+      item.id,
+      setTimeout(() => {
+        fading = fading.filter((id) => id !== item.id);
+        if (deleteFrom) removeTask(deleteFrom, item.id);
+      }, FADE_MS),
+    );
+  }
+
+  // Anything ticked elsewhere (a LIT sprint) or just before a reload has had its moment.
+  onMount(() => {
+    data.lits = data.lits.filter((l) => !l.done);
+    const day = data.days[dayKey(Date.now())];
+    if (day) day.parking = day.parking.filter((p) => !p.done);
+  });
+
   function start(mit: Task | null) {
     beginSession(data, mit ?? mits.find((m) => !m.done) ?? null);
   }
@@ -107,9 +142,9 @@
   <section class="card">
     <h2>{planFirst && mits.length === 0 ? "Start here: today's most important tasks" : 'Most important tasks'}</h2>
     <ul class="rows">
-      {#each mits as mit (mit.id)}
-        <li class="row">
-          <Check checked={mit.done} label="Done: {mit.text}" onchange={(v) => (mit.done = v)} />
+      {#each mits.filter((m) => showDone || onScreen(m)) as mit (mit.id)}
+        <li class="row" class:fading={fading.includes(mit.id)} out:slide={collapse}>
+          <Check checked={mit.done} label="Done: {mit.text}" onchange={(v) => tick(mit, v, null)} />
           <input
             class="plain"
             class:struck={mit.done}
@@ -144,6 +179,11 @@
         </li>
       {/if}
     </ul>
+    {#if doneMits}
+      <button type="button" class="btn ghost sm done-toggle num" onclick={() => (showDone = !showDone)}>
+        {showDone ? 'Hide' : 'Show'} {doneMits} done
+      </button>
+    {/if}
     {#if carry}
       <button type="button" class="btn carry" onclick={() => carryOver(data, today)}>
         Carry over {plural(carry.mits.length, 'unfinished task')} from {weekday(carry.day)}
@@ -228,9 +268,6 @@
     <div class="card-head">
       <h2>Least important tasks</h2>
       <div class="head-actions">
-        {#if data.lits.some((l) => l.done)}
-          <button type="button" class="btn ghost sm" onclick={() => (data.lits = data.lits.filter((l) => !l.done))}>Clear done</button>
-        {/if}
         {#if data.lits.some((l) => !l.done)}
           <span class="muted small">LIT sprint</span>
           {#each LIT_SPRINT_MINUTES as m (m)}
@@ -242,9 +279,9 @@
       </div>
     </div>
     <ul class="rows">
-      {#each data.lits as lit (lit.id)}
-        <li class="row">
-          <Check checked={lit.done} label="Done: {lit.text}" onchange={(v) => (lit.done = v)} />
+      {#each data.lits.filter(onScreen) as lit (lit.id)}
+        <li class="row" class:fading={fading.includes(lit.id)} out:slide={collapse}>
+          <Check checked={lit.done} label="Done: {lit.text}" onchange={(v) => tick(lit, v, data.lits)} />
           <input
             class="plain"
             class:struck={lit.done}
@@ -280,12 +317,12 @@
       <p class="muted small triage-hint">The day is wrapping up. Give each thought a home.</p>
     {/if}
     <ul class="rows">
-      {#each parking as item (item.id)}
+      {#each parking.filter(onScreen) as item (item.id)}
         {#if dayOver && !item.done}
           {@render triageRow(today, item, tomorrow, 'Tomorrow')}
         {:else}
-          <li class="row">
-            <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => (item.done = v)} />
+          <li class="row" class:fading={fading.includes(item.id)} out:slide={collapse}>
+            <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => tick(item, v, parking)} />
             <span class="text" class:struck={item.done}>{item.text}</span>
             {@render removeButton(parking, item)}
           </li>
@@ -450,6 +487,26 @@
   .icon-btn .solid {
     fill: currentColor;
     stroke-width: 1;
+  }
+
+  /* Holds for a beat, then fades over the rest of FADE_MS. */
+  .fading {
+    animation: fade-away 4s ease-in forwards;
+  }
+
+  @keyframes fade-away {
+    0%,
+    35% {
+      opacity: 1;
+    }
+
+    100% {
+      opacity: 0;
+    }
+  }
+
+  .done-toggle {
+    margin-top: 6px;
   }
 
   .head-actions {
