@@ -287,11 +287,16 @@ export function togglePause(data: Data, now: number): void {
   s.timer = s.timer.endsAt === null ? resumeTimer(s.timer, now) : pauseTimer(s.timer, now);
 }
 
+const EARLY_GRACE_MS = 10 * 60_000;
+
 /**
- * A sprint ended early still counts when this little was left. It must also be
+ * Whether a sprint that stopped with `leftMs` on its timer counts toward the
+ * daily goal: it ran out, or was ended in its last 10 minutes. It must also be
  * at least half done, so a short sprint can't count the moment it starts.
  */
-const EARLY_GRACE_MS = 10 * 60_000;
+function counts(plannedMs: number, leftMs: number): boolean {
+  return leftMs <= EARLY_GRACE_MS && leftMs <= plannedMs / 2;
+}
 
 /**
  * Log the sprint and move to the debrief. Works both when the timer has run
@@ -311,7 +316,7 @@ export function endFocus(data: Data, now: number): void {
     focusedMs: s.plannedMs - left,
     startedAt: s.startedAt,
     endedAt: s.timer.endsAt !== null && left === 0 ? s.timer.endsAt : now,
-    completed: left <= EARLY_GRACE_MS && left <= s.plannedMs / 2,
+    completed: counts(s.plannedMs, left),
     debrief: null,
     tookBreak: false,
     zone: zoneAt(data.settings.peakStart, s.startedAt),
@@ -585,7 +590,12 @@ export function parseData(raw: string): Data {
     },
     days: v.days as Record<string, Day>,
     lits: lits as Task[],
-    sprints: v.sprints as Sprint[],
+    // Sprints logged under an older, stricter rule are re-judged by the current
+    // one, so history and streaks agree with how sprints count today.
+    sprints: (v.sprints as Sprint[]).map((s) => ({
+      ...s,
+      completed: s.completed || counts(s.plannedMs, s.plannedMs - s.focusedMs),
+    })),
     thinks: thinks as Think[],
     litSprints: litSprints as LitSprint[],
     session: isSession(v.session, v.sprints) ? (v.session as unknown as Session) : null,

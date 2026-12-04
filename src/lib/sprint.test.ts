@@ -359,6 +359,24 @@ describe('parseData', () => {
     expect(parseData(JSON.stringify(data)).session?.phase).toBe('break');
   });
 
+  it('re-judges stored sprints by the current rule for what counts, never downgrading one', () => {
+    const stored = [
+      sprint(TODAY, { id: 'near', completed: false, focusedMs: 41 * MIN }),
+      sprint(TODAY, { id: 'far', completed: false, focusedMs: 23 * MIN }),
+      sprint(TODAY, { id: 'full', completed: true, focusedMs: 50 * MIN }),
+      sprint(TODAY, { id: 'odd', completed: true, focusedMs: 5 * MIN }),
+    ];
+    const parsed = parseData(JSON.stringify({ version: 1, days: {}, sprints: stored }));
+    expect(parsed.sprints.map((s) => [s.id, s.completed])).toEqual([
+      ['near', true],
+      ['far', false],
+      ['full', true],
+      ['odd', true],
+    ]);
+    expect(dayStats(parsed.sprints, TODAY).sprints).toBe(3);
+    expect(streak(parsed.sprints, 2, TODAY)).toBe(1);
+  });
+
   it('loads a save from before LITs, think time and energy settings existed', () => {
     const legacy = {
       version: 1,
