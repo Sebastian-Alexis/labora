@@ -338,6 +338,10 @@ textarea.field {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+  /* Read-only list text (parked thoughts, steps, logs) can be selected and copied. */
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .row .struck {
