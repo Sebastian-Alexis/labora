@@ -42,4 +42,12 @@ export const shortDate = (key: string) =>
 
 export const FEELINGS = ['Drained', 'Low', 'Okay', 'Good', 'Great'] as const;
 
+/** How long something has been waiting, from a count of days: "today", "3 days", "2 weeks", "4 months". */
+export function age(days: number): string {
+  if (days <= 0) return 'today';
+  if (days < 14) return plural(days, 'day');
+  if (days < 60) return plural(Math.floor(days / 7), 'week');
+  return plural(Math.floor(days / 30), 'month');
+}
+
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

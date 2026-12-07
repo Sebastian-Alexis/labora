@@ -3,6 +3,7 @@ import type {
   Data,
   Day,
   Debrief,
+  LaterItem,
   LitSession,
   LitSprint,
   Phase,
@@ -46,6 +47,7 @@ export function emptyData(): Data {
     settings: { ...DEFAULT_SETTINGS },
     days: {},
     lits: [],
+    later: [],
     sprints: [],
     thinks: [],
     litSprints: [],
@@ -76,6 +78,13 @@ export function addDays(key: string, n: number): string {
   const d = keyToDate(key);
   d.setDate(d.getDate() + n);
   return dayKey(d.getTime());
+}
+
+/** Whole calendar days from the day of `then` to the day of `now`. */
+export function daysSince(then: number, now: number): number {
+  const ms = keyToDate(dayKey(now)).getTime() - keyToDate(dayKey(then)).getTime();
+  // Rounded because a day with a clock change is 23 or 25 hours long.
+  return Math.round(ms / 86_400_000);
 }
 
 /** The `n` days ending at `today`, oldest first. */
@@ -123,7 +132,7 @@ export function park(data: Data, day: string, text: string): boolean {
   return true;
 }
 
-export function removeTask(list: Task[], id: string): void {
+export function removeTask(list: { id: string }[], id: string): void {
   const i = list.findIndex((t) => t.id === id);
   if (i !== -1) list.splice(i, 1);
 }
@@ -174,12 +183,54 @@ export function leftovers(data: Data, today: string): { day: string; mits: Task[
     .sort()
     .at(-1);
   if (!day) return null;
-  const mits = data.days[day]!.mits.filter((m) => !m.done);
+  const mits = data.days[day]!.mits.filter((m) => !m.done && !m.movedToLater);
   return mits.length ? { day, mits } : null;
 }
 
 export function carryOver(data: Data, today: string): void {
   for (const mit of leftovers(data, today)?.mits ?? []) addMit(data, today, mit.text);
+}
+
+// ---------------------------------------------------------------- later
+
+export function addLater(data: Data, text: string, now: number): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  data.later.push({ id: uid(), text: clean, addedAt: now });
+  return true;
+}
+
+/** Promote a Later item to one of `today`'s MITs. Fails when today is full. */
+export function laterToMit(data: Data, id: string, today: string): boolean {
+  const item = data.later.find((l) => l.id === id);
+  if (!item || !addMit(data, today, item.text)) return false;
+  removeTask(data.later, id);
+  return true;
+}
+
+/** Triage: a parked thought is important, but not for today or tomorrow. */
+export function parkedToLater(data: Data, day: string, id: string, now: number): void {
+  const parking = data.days[day]?.parking ?? [];
+  const item = parking.find((p) => p.id === id);
+  if (item && addLater(data, item.text, now)) removeTask(parking, id);
+}
+
+/** Take an MIT off `day`'s list and keep it for later, freeing its slot. */
+export function mitToLater(data: Data, day: string, id: string, now: number): void {
+  const mits = data.days[day]?.mits ?? [];
+  const mit = mits.find((m) => m.id === id);
+  if (mit && addLater(data, mit.text, now)) removeTask(mits, id);
+}
+
+/**
+ * Move the unfinished MITs of the last planned day to Later instead of
+ * carrying them into today. They stay on that day's record, marked, so the
+ * carry-over offer doesn't fall back to an even older day's list.
+ */
+export function leftoversToLater(data: Data, today: string, now: number): void {
+  for (const mit of leftovers(data, today)?.mits ?? []) {
+    if (addLater(data, mit.text, now)) mit.movedToLater = true;
+  }
 }
 
 // ---------------------------------------------------------------- session
@@ -496,6 +547,9 @@ const isSprint = (v: unknown) =>
 const isTimer = (v: unknown) =>
   isObj(v) && Number.isFinite(v.remainingMs) && (v.endsAt === null || Number.isFinite(v.endsAt));
 
+const isLaterItem = (v: unknown) =>
+  isObj(v) && typeof v.id === 'string' && typeof v.text === 'string' && typeof v.addedAt === 'number';
+
 const isThink = (v: unknown) =>
   isObj(v) &&
   typeof v.id === 'string' &&
@@ -568,9 +622,11 @@ export function parseData(raw: string): Data {
   const lits = v.lits ?? [];
   const thinks = v.thinks ?? [];
   const litSprints = v.litSprints ?? [];
+  const later = v.later ?? [];
   if (!Array.isArray(lits) || !lits.every(isTask)) throw bad;
   if (!Array.isArray(thinks) || !thinks.every(isThink)) throw bad;
   if (!Array.isArray(litSprints) || !litSprints.every(isLitSprint)) throw bad;
+  if (!Array.isArray(later) || !later.every(isLaterItem)) throw bad;
   const stored = isObj(v.settings) ? v.settings : {};
   const settings: Settings = {
     sprintsPerDay: clampSetting(stored.sprintsPerDay, 'sprintsPerDay'),
@@ -590,6 +646,7 @@ export function parseData(raw: string): Data {
     settings,
     days: v.days as Record<string, Day>,
     lits: lits as Task[],
+    later: later as LaterItem[],
     // Sprints logged before a rule or field existed are brought up to date, so
     // history and streaks agree with how sprints are judged today. An older
     // sprint's energy zone can only be placed by the current peak hours.

@@ -17,7 +17,8 @@ The goal is two hours of real study a day, run as two focus sprints, and then st
 - **Every sprint is tied to an MIT.** Scoping asks which one it is for, a goal typed from scratch joins today's list, and the debrief can tick it off.
 - **Energy windows.** Pick a chronotype and when your peak starts; Today shows whether you are in your peak, dip, or creative window, and scoping flags a sprint started during the dip.
 - **The last debrief comes back.** Your answer to "how can the next sprint go better?" is shown when you scope the next one.
-- **Parking lot triage.** Once the day is done, each parked thought gets a home: LITs, tomorrow's MITs, or the bin.
+- **Later.** A backlog for tasks that matter but not today, folded away under the MITs. One click promotes an item into today's three; each item shows how long it has been waiting, and turns orange after two weeks. It has no due dates, priorities or folders on purpose.
+- **Parking lot triage.** Once the day is done, each parked thought gets a home: LITs, tomorrow's MITs, Later, or the bin. Unfinished MITs can go to Later too, instead of being carried over.
 - **LIT sprint.** A 10, 15 or 20 minute burst through the LIT list for the gaps between classes: one click to start, tick tasks off, done. It has no scoping or debrief and does not count toward the daily sprint goal.
 - **Think time.** An untimed session around one open question, for problems where you don't have a plan yet.
 - **Group sprints.** Match a posted end time before starting, or copy yours to share.

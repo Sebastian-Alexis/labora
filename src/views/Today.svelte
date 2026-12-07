@@ -3,21 +3,27 @@
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
   import { windows, zoneAt } from '../lib/energy';
-  import { FEELINGS, hourLabel, hourSpan, minutes, monthDay, plural, timeOfDay, weekday } from '../lib/format';
+  import { age, FEELINGS, hourLabel, hourSpan, minutes, monthDay, plural, timeOfDay, weekday } from '../lib/format';
   import {
     addDays,
+    addLater,
     addLit,
     addMit,
     beginSession,
     beginLitSprint,
     beginThinking,
     carryOver,
+    daysSince,
     dayKey,
     dayStats,
     LIT_SPRINT_MINUTES,
+    laterToMit,
     leftovers,
+    leftoversToLater,
     MAX_MITS,
+    mitToLater,
     park,
+    parkedToLater,
     parkedToLit,
     parkedToMit,
     removeTask,
@@ -58,6 +64,14 @@
   let newMit = $state('');
   let newLit = $state('');
   let newParked = $state('');
+  let newLater = $state('');
+
+  // The Later list stays folded away so it doesn't compete with today's three.
+  let laterOpen = $state(false);
+  /** Days after which a Later item is flagged as going stale. */
+  const STALE_DAYS = 14;
+  const oldest = $derived(Math.max(0, ...data.later.map((l) => daysSince(l.addedAt, clock.now))));
+  const todayFull = $derived(mits.length >= MAX_MITS);
 
   // A ticked item lingers briefly, fading, so a mis-click can be undone; then
   // it leaves the list. Nothing is deleted: each list keeps its done items
@@ -100,15 +114,20 @@
     e.preventDefault();
     if (park(data, today, newParked)) newParked = '';
   }
+
+  function submitLater(e: SubmitEvent) {
+    e.preventDefault();
+    if (addLater(data, newLater, Date.now())) newLater = '';
+  }
 </script>
 
-{#snippet removeButton(list: Task[], item: Task, shown = false)}
+{#snippet removeButton(list: { id: string }[], item: { id: string; text: string }, shown = false)}
   <button type="button" class="icon-btn" class:shown aria-label="Remove: {item.text}" title="Remove" onclick={() => removeTask(list, item.id)}>
     <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" /></svg>
   </button>
 {/snippet}
 
-<!-- A parked thought waiting for a home: small admin, real work for `target` day, or nothing. -->
+<!-- A parked thought waiting for a home: small admin, real work for `target` day, the Later list, or nothing. -->
 {#snippet triageRow(day: string, item: Task, target: string, targetLabel: string)}
   {@const full = (data.days[target]?.mits.length ?? 0) >= MAX_MITS}
   <li class="row">
@@ -122,6 +141,9 @@
       onclick={() => parkedToMit(data, day, item.id, target)}
     >
       {targetLabel}
+    </button>
+    <button type="button" class="btn sm" title="Important, but not yet: keep it in Later" onclick={() => parkedToLater(data, day, item.id, Date.now())}>
+      Later
     </button>
     {@render removeButton(data.days[day]?.parking ?? [], item, true)}
   </li>
@@ -147,6 +169,15 @@
             }}
           />
           {#if !mit.done}
+            <button
+              type="button"
+              class="btn sm on-hover"
+              class:shown={dayOver}
+              title="Not today: move it to Later"
+              onclick={() => mitToLater(data, today, mit.id, Date.now())}
+            >
+              Later
+            </button>
             <button type="button" class="icon-btn" aria-label="Sprint on: {mit.text}" title="Sprint on this" onclick={() => start(mit)}>
               <svg class="solid" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 3l6 4-6 4z" /></svg>
             </button>
@@ -170,9 +201,73 @@
     </ul>
     {@render doneToggle('mits', tuckedAway(mits))}
     {#if carry}
-      <button type="button" class="btn carry" onclick={() => carryOver(data, today)}>
-        Carry over {plural(carry.mits.length, 'unfinished task')} from {weekday(carry.day)}
+      <div class="carry">
+        <button type="button" class="btn" onclick={() => carryOver(data, today)}>
+          Carry over {plural(carry.mits.length, 'unfinished task')} from {weekday(carry.day)}
+        </button>
+        <button type="button" class="btn" title="Keep them, but not for today" onclick={() => leftoversToLater(data, today, Date.now())}>
+          Move to Later
+        </button>
+      </div>
+    {/if}
+  </section>
+
+  <section class="card">
+    <h2 class="later-head" class:open={laterOpen}>
+      <button type="button" aria-expanded={laterOpen} onclick={() => (laterOpen = !laterOpen)}>
+        <span>Later</span>
+        <span class="summary num">
+          {#if data.later.length}
+            {plural(data.later.length, 'task')} · oldest {age(oldest)}
+          {:else}
+            Important, but not today
+          {/if}
+        </span>
+        <svg class="chevron" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3l4 4-4 4" /></svg>
       </button>
+    </h2>
+    {#if laterOpen}
+      <ul class="rows" transition:slide={collapse}>
+        {#each data.later as item (item.id)}
+          {@const days = daysSince(item.addedAt, clock.now)}
+          <li class="row">
+            <span class="bullet" aria-hidden="true"></span>
+            <input
+              class="plain"
+              aria-label="Task for later"
+              bind:value={item.text}
+              onblur={() => {
+                if (!item.text.trim()) removeTask(data.later, item.id);
+              }}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+            />
+            <span class="age small num" class:stale={days >= STALE_DAYS} title="How long this has been waiting">{age(days)}</span>
+            <button
+              type="button"
+              class="btn sm"
+              disabled={todayFull}
+              title={todayFull ? `Today already has ${MAX_MITS} tasks` : "Make it one of today's most important tasks"}
+              onclick={() => laterToMit(data, item.id, today)}
+            >
+              Today
+            </button>
+            {@render removeButton(data.later, item, true)}
+          </li>
+        {/each}
+        <li class="row">
+          <span class="plus" aria-hidden="true">+</span>
+          <form onsubmit={submitLater}>
+            <input
+              class="plain"
+              aria-label="Add a task for later"
+              placeholder={data.later.length ? 'Add another' : 'Matters, but not today. No dates, no priorities.'}
+              bind:value={newLater}
+            />
+          </form>
+        </li>
+      </ul>
     {/if}
   </section>
 {/snippet}
@@ -478,8 +573,94 @@
   }
 
   .carry {
-    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-top: 10px;
+  }
+
+  .carry .btn:first-child {
+    flex: 1;
+  }
+
+  /* Shown on hover like the row's icon buttons, and always once the day is wrapping up. */
+  .on-hover {
+    opacity: 0;
+  }
+
+  .row:hover .on-hover,
+  .on-hover:focus-visible,
+  .on-hover.shown {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .on-hover {
+      opacity: 1;
+    }
+  }
+
+  .later-head {
+    margin: 0;
+  }
+
+  .later-head.open {
+    margin-bottom: 6px;
+  }
+
+  .later-head button {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+
+  .summary {
+    flex: 1;
+    min-width: 0;
+    color: var(--faint);
+    font-weight: 400;
+  }
+
+  .chevron {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    fill: none;
+    stroke: var(--faint);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.2s var(--ease);
+  }
+
+  .open .chevron {
+    transform: rotate(90deg);
+  }
+
+  .bullet {
+    width: 6px;
+    height: 6px;
+    margin: 0 7px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--faint);
+  }
+
+  .age {
+    flex: none;
+    color: var(--faint);
+  }
+
+  .age.stale {
+    color: var(--accent);
   }
 
   .icon-btn .solid {

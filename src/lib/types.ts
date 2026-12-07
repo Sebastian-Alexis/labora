@@ -9,6 +9,15 @@ export interface Task {
   id: string;
   text: string;
   done: boolean;
+  /** Set on a past day's unfinished MIT once it has been moved to the Later list. */
+  movedToLater?: true;
+}
+
+/** Important, but not for today: a backlog that feeds the MIT list. */
+export interface LaterItem {
+  id: string;
+  text: string;
+  addedAt: number;
 }
 
 export interface Step {
@@ -130,6 +139,7 @@ export interface Data {
   days: Record<string, Day>;
   /** Least Important Tasks: small admin that carries over until done. */
   lits: Task[];
+  later: LaterItem[];
   sprints: Sprint[];
   thinks: Think[];
   litSprints: LitSprint[];
