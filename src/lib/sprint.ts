@@ -504,16 +504,16 @@ export function streak(data: Data, today: string): number {
 
 /** One thing that happened on a day. */
 export type LogEntry =
-  | { kind: 'sprint'; at: number; sprint: Sprint }
-  | { kind: 'lits'; at: number; run: LitSprint }
-  | { kind: 'think'; at: number; think: Think };
+  | { kind: 'sprint'; id: string; at: number; sprint: Sprint }
+  | { kind: 'lits'; id: string; at: number; run: LitSprint }
+  | { kind: 'think'; id: string; at: number; think: Think };
 
 /** Everything logged on `day`, in the order it happened. */
 export function dayLog(data: Data, day: string): LogEntry[] {
   const entries: LogEntry[] = [
-    ...data.sprints.filter((s) => s.day === day).map((sprint) => ({ kind: 'sprint' as const, at: sprint.startedAt, sprint })),
-    ...data.litSprints.filter((r) => r.day === day).map((run) => ({ kind: 'lits' as const, at: run.startedAt, run })),
-    ...data.thinks.filter((t) => t.day === day).map((think) => ({ kind: 'think' as const, at: think.startedAt, think })),
+    ...data.sprints.filter((s) => s.day === day).map((sprint) => ({ kind: 'sprint' as const, id: sprint.id, at: sprint.startedAt, sprint })),
+    ...data.litSprints.filter((r) => r.day === day).map((run) => ({ kind: 'lits' as const, id: run.id, at: run.startedAt, run })),
+    ...data.thinks.filter((t) => t.day === day).map((think) => ({ kind: 'think' as const, id: think.id, at: think.startedAt, think })),
   ];
   return entries.sort((a, b) => a.at - b.at);
 }

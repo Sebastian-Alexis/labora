@@ -48,7 +48,7 @@
     <section class="card">
       <h2 class="num">{shortDate(day)} · {plural(stats.sprints, 'sprint')} · {minutes(stats.focusedMs)} min</h2>
       <ul class="rows">
-        {#each dayLog(data, day) as entry (entry.kind + entry.at)}
+        {#each dayLog(data, day) as entry (entry.id)}
           <li class="entry">
             {#if entry.kind === 'sprint'}
               {@const sprint = entry.sprint}

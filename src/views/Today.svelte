@@ -440,7 +440,7 @@
     <section class="card">
       <h2>Today so far</h2>
       <ul class="rows">
-        {#each log as entry (entry.kind + entry.at)}
+        {#each log as entry (entry.id)}
           <li class="row log">
             <span class="muted small num when">{timeOfDay(entry.at)}</span>
             {#if entry.kind === 'sprint'}
