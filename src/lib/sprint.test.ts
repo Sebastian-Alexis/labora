@@ -292,27 +292,33 @@ describe('session flow', () => {
 });
 
 describe('streak', () => {
+  const GOAL = 100 * MIN;
   const two = (day: string) => [sprint(day), sprint(day)];
 
-  it('counts consecutive days that met the goal, through today', () => {
+  it('counts consecutive days that reached the focus goal, through today', () => {
     const sprints = [...two('2026-12-01'), ...two('2026-12-02'), ...two('2026-12-03')];
-    expect(streak(sprints, 2, '2026-12-03')).toBe(3);
+    expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(3);
   });
 
   it('stays alive during a day whose goal is not met yet', () => {
     const sprints = [...two('2026-12-01'), ...two('2026-12-02'), sprint('2026-12-03')];
-    expect(streak(sprints, 2, '2026-12-03')).toBe(2);
+    expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(2);
   });
 
-  it('breaks on a missed day and ignores sprints that were ended early', () => {
+  it('breaks on a day that fell short of the goal', () => {
+    const sprints = [...two('2026-11-30'), sprint('2026-12-01'), ...two('2026-12-02')];
+    expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(1);
+    expect(streak(sprints, [], GOAL, '2026-12-05')).toBe(0);
+  });
+
+  it('goes by minutes: sprints stopped short and LIT sprints add up to a day that counts', () => {
     const sprints = [
-      ...two('2026-11-30'),
-      sprint('2026-12-01'),
-      sprint('2026-12-01', { completed: false }),
-      ...two('2026-12-02'),
+      sprint('2026-12-02', { completed: false, focusedMs: 30 * MIN }),
+      sprint('2026-12-02', { completed: false, focusedMs: 45 * MIN }),
     ];
-    expect(streak(sprints, 2, '2026-12-03')).toBe(1);
-    expect(streak(sprints, 2, '2026-12-05')).toBe(0);
+    const lits = [{ id: 'l', day: '2026-12-02', startedAt: 0, endedAt: 25 * MIN, finished: [] }];
+    expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(0);
+    expect(streak(sprints, lits, GOAL, '2026-12-03')).toBe(1);
   });
 });
 
@@ -333,7 +339,7 @@ describe('parseData', () => {
 
   it('repairs missing or out-of-range settings instead of rejecting the file', () => {
     const parsed = parseData(
-      JSON.stringify({ version: 1, days: {}, sprints: [], settings: { focusMinutes: 9000, sprintsPerDay: 'many' } }),
+      JSON.stringify({ version: 1, days: {}, sprints: [], settings: { focusMinutes: 9000, dailyMinutes: 'lots' } }),
     );
     expect(parsed.settings).toEqual({ ...DEFAULT_SETTINGS, focusMinutes: 90 });
     expect(parsed.session).toBeNull();
@@ -374,7 +380,6 @@ describe('parseData', () => {
       ['odd', true],
     ]);
     expect(dayStats(parsed.sprints, TODAY).sprints).toBe(3);
-    expect(streak(parsed.sprints, 2, TODAY)).toBe(1);
   });
 
   it('places sprints logged before energy zones existed, keeping any zone already recorded', () => {
@@ -400,7 +405,7 @@ describe('parseData', () => {
     };
     const parsed = parseData(JSON.stringify(legacy));
     expect(parsed).toMatchObject({ lits: [], thinks: [], thinking: null, days: legacy.days });
-    expect(parsed.settings).toEqual({ ...DEFAULT_SETTINGS, sprintsPerDay: 3, focusMinutes: 45, sound: false });
+    expect(parsed.settings).toEqual({ ...DEFAULT_SETTINGS, focusMinutes: 45, sound: false });
     expect(parsed.sprints).toHaveLength(1);
   });
 

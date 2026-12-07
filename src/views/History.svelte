@@ -6,7 +6,7 @@
   const STRIP_DAYS = 14;
 
   const today = $derived(dayKey(clock.now));
-  const goal = $derived(data.settings.sprintsPerDay);
+  const goalMs = $derived(data.settings.dailyMinutes * 60_000);
   const strip = $derived(
     lastDays(today, STRIP_DAYS).map((day) => ({ day, stats: dayStats(data.sprints, day, data.litSprints) })),
   );
@@ -25,7 +25,7 @@
   <section class="card">
     <dl class="stats">
       <div>
-        <dd class="num">{streak(data.sprints, goal, today)}</dd>
+        <dd class="num">{streak(data.sprints, data.litSprints, goalMs, today)}</dd>
         <dt>day streak</dt>
       </div>
       <div>
@@ -38,10 +38,10 @@
       </div>
     </dl>
 
-    <ol class="strip" aria-label="Sprints per day, last {STRIP_DAYS} days">
+    <ol class="strip" aria-label="Focus time per day against your goal, last {STRIP_DAYS} days">
       {#each strip as { day, stats } (day)}
-        <li class:today={day === today} title="{shortDate(day)}: {plural(stats.sprints, 'sprint')}">
-          <span class="bar"><span class="fill" class:met={stats.sprints >= goal} style:height="{Math.min(1, stats.sprints / goal) * 100}%"></span></span>
+        <li class:today={day === today} title="{shortDate(day)}: {minutes(stats.focusedMs)} min">
+          <span class="bar"><span class="fill" class:met={stats.focusedMs >= goalMs} style:height="{Math.min(1, stats.focusedMs / goalMs) * 100}%"></span></span>
           <span class="initial">{weekdayInitial(day)}</span>
         </li>
       {/each}

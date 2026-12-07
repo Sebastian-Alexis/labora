@@ -1,7 +1,7 @@
 <script lang="ts">
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
-  import { countdown, plural, timeOfDay } from '../lib/format';
+  import { minutes, plural, timeOfDay, trackTime } from '../lib/format';
   import { dayKey, endFocus, park, remaining, togglePause } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
 
@@ -44,12 +44,13 @@
     <p class="goal">{session.goal}</p>
 
     <Ring progress={1 - left / session.plannedMs} size={290} stroke={9}>
-      <div class="time num" class:paused>{countdown(left)}</div>
+      <!-- A stopwatch: time put in, rather than time left. -->
+      <div class="time num" class:paused>{trackTime((session.plannedMs - left) / 1000)}</div>
       <div class="muted small num">
         {#if paused}
           Paused
         {:else if timer.endsAt !== null}
-          Ends at {timeOfDay(timer.endsAt)}
+          of {minutes(session.plannedMs)} min · until {timeOfDay(timer.endsAt)}
         {/if}
       </div>
     </Ring>
@@ -86,7 +87,7 @@
             {copied ? 'Copied' : 'Copy end time'}
           </button>
         {/if}
-        <button type="button" class="btn ghost" onclick={() => (confirming = true)}>End early</button>
+        <button type="button" class="btn ghost" onclick={() => (confirming = true)}>Finish</button>
       {/if}
     </div>
   </div>

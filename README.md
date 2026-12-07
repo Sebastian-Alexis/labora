@@ -19,7 +19,7 @@ The goal is two hours of real study a day, run as two focus sprints, and then st
 - **The last debrief comes back.** Your answer to "how can the next sprint go better?" is shown when you scope the next one.
 - **Later.** A backlog for tasks that matter but not today, folded away under the MITs. One click promotes an item into today's three; each item shows how long it has been waiting, and turns orange after two weeks. It has no due dates, priorities or folders on purpose.
 - **Parking lot triage.** Once the day is done, each parked thought gets a home: LITs, tomorrow's MITs, Later, or the bin. Unfinished MITs can go to Later too, instead of being carried over.
-- **LIT sprint.** A 10, 15 or 20 minute burst through the LIT list for the gaps between classes: one click to start, tick tasks off, done. It has no scoping or debrief and does not count toward the daily sprint goal.
+- **LIT sprint.** A 10, 15 or 20 minute burst through the LIT list for the gaps between classes: one click to start, tick tasks off, done. It has no scoping or debrief, and its minutes count toward the daily focus goal.
 - **Think time.** An untimed session around one open question, for problems where you don't have a plan yet.
 - **Group sprints.** Match a posted end time before starting, or copy yours to share.
 - **Calendar blocks.** Settings exports a daily repeating block per sprint as an `.ics` file, starting at your peak.

@@ -23,7 +23,7 @@ import type {
 export const MAX_MITS = 3;
 
 export const LIMITS = {
-  sprintsPerDay: { min: 1, max: 6, step: 1 },
+  dailyMinutes: { min: 30, max: 360, step: 15 },
   focusMinutes: { min: 5, max: 90, step: 5 },
   breakMinutes: { min: 1, max: 15, step: 1 },
   // Capped so the creative window still ends by midnight.
@@ -31,7 +31,7 @@ export const LIMITS = {
 } as const;
 
 export const DEFAULT_SETTINGS: Settings = {
-  sprintsPerDay: 2,
+  dailyMinutes: 120,
   focusMinutes: 50,
   breakMinutes: 5,
   sound: true,
@@ -507,11 +507,11 @@ export function dayStats(sprints: Sprint[], day: string, litSprints: LitSprint[]
 }
 
 /**
- * Consecutive days that met the daily sprint goal. Today counts once its goal
- * is met; until then the streak that ended yesterday is still alive.
+ * Consecutive days that reached the daily focus goal. Today counts once its
+ * goal is met; until then the streak that ended yesterday is still alive.
  */
-export function streak(sprints: Sprint[], goal: number, today: string): number {
-  const met = (day: string) => dayStats(sprints, day).sprints >= goal;
+export function streak(sprints: Sprint[], litSprints: LitSprint[], goalMs: number, today: string): number {
+  const met = (day: string) => dayStats(sprints, day, litSprints).focusedMs >= goalMs;
   let day = met(today) ? today : addDays(today, -1);
   let n = 0;
   while (met(day)) {
@@ -639,7 +639,7 @@ export function parseData(raw: string): Data {
   if (!Array.isArray(later) || !later.every(isLaterItem)) throw bad;
   const stored = isObj(v.settings) ? v.settings : {};
   const settings: Settings = {
-    sprintsPerDay: clampSetting(stored.sprintsPerDay, 'sprintsPerDay'),
+    dailyMinutes: clampSetting(stored.dailyMinutes, 'dailyMinutes'),
     focusMinutes: clampSetting(stored.focusMinutes, 'focusMinutes'),
     breakMinutes: clampSetting(stored.breakMinutes, 'breakMinutes'),
     sound: typeof stored.sound === 'boolean' ? stored.sound : DEFAULT_SETTINGS.sound,

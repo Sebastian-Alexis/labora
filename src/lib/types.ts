@@ -122,7 +122,8 @@ export interface Think {
 }
 
 export interface Settings {
-  sprintsPerDay: number;
+  /** Minutes of focus that make the day done. */
+  dailyMinutes: number;
   focusMinutes: number;
   breakMinutes: number;
   sound: boolean;

@@ -3,7 +3,7 @@
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
   import { windows, zoneAt } from '../lib/energy';
-  import { age, FEELINGS, hourLabel, hourSpan, minutes, monthDay, plural, timeOfDay, weekday } from '../lib/format';
+  import { age, FEELINGS, hourLabel, hourSpan, minutes, monthDay, plural, span, timeOfDay, weekday } from '../lib/format';
   import {
     addDays,
     addLater,
@@ -41,9 +41,9 @@
   const thinks = $derived(data.thinks.filter((t) => t.day === today));
   const litSprints = $derived(data.litSprints.filter((s) => s.day === today));
   const stats = $derived(dayStats(data.sprints, today, data.litSprints));
-  const goal = $derived(data.settings.sprintsPerDay);
-  const goalMet = $derived(stats.sprints >= goal);
-  const run = $derived(streak(data.sprints, goal, today));
+  const goalMs = $derived(data.settings.dailyMinutes * 60_000);
+  const goalMet = $derived(stats.focusedMs >= goalMs);
+  const run = $derived(streak(data.sprints, data.litSprints, goalMs, today));
   const carry = $derived(mits.length === 0 ? leftovers(data, today) : null);
   const stale = $derived(staleParking(data, today));
 
@@ -56,7 +56,7 @@
     return `Peak hours are ${hourSpan(win.peak)}.`;
   });
 
-  // The day is wrapping up once the sprint goal is met or the last window has closed.
+  // The day is wrapping up once the focus goal is met or the last window has closed.
   const dayOver = $derived(goalMet || new Date(clock.now).getHours() >= win.creative[1]);
   // Until the first sprint, the task list leads the page: plan before you start.
   const planFirst = $derived(data.settings.morningPrompt && sprints.length === 0);
@@ -288,7 +288,7 @@
       <p class="energy small" data-zone={zone}><span class="dot" aria-hidden="true"></span>{energy}</p>
     </div>
     {#if run > 0}
-      <span class="streak num" title="Consecutive days you hit your sprint goal">{plural(run, 'day')} in a row</span>
+      <span class="streak num" title="Consecutive days you reached your focus goal">{plural(run, 'day')} in a row</span>
     {/if}
   </div>
 
@@ -309,27 +309,21 @@
 
   <section class="card hero">
     <div class="tally">
-      <div class="slots" aria-hidden="true">
-        {#each { length: Math.max(goal, stats.sprints) }, i}
-          <Ring progress={i < stats.sprints ? 1 : 0} size={46} stroke={5}>
-            {#if i < stats.sprints}
-              <svg class="tick" viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" /></svg>
-            {:else}
-              <span class="slot-n num">{i + 1}</span>
-            {/if}
-          </Ring>
-        {/each}
-      </div>
+      <Ring progress={stats.focusedMs / goalMs} size={56} stroke={6}>
+        {#if goalMet}
+          <svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8.4l2.6 2.6L12 5.4" /></svg>
+        {/if}
+      </Ring>
       <div>
         {#if goalMet}
           <p class="status">Done for today</p>
           <p class="muted small num">
-            {plural(stats.sprints, 'sprint')}, {minutes(stats.focusedMs)} min of focus. Stop here. Rest is part of the method.
+            {minutes(stats.focusedMs)} min of focus. Stop here. Rest is part of the method.
           </p>
         {:else}
-          <p class="status num">{stats.sprints} of {goal} sprints</p>
+          <p class="status num">{minutes(stats.focusedMs)} min of {span(data.settings.dailyMinutes)}</p>
           <p class="muted small num">
-            {minutes(stats.focusedMs)} min focused · {plural(stats.breaks, 'brain break')}
+            {plural(sprints.length, 'sprint')} · {plural(stats.breaks, 'brain break')}
           </p>
         {/if}
       </div>
@@ -339,7 +333,7 @@
         <button type="button" class="btn ghost" onclick={() => start(null)}>Run an extra sprint</button>
       {:else}
         <button type="button" class="btn primary lg" onclick={() => start(null)}>
-          Start sprint {stats.sprints + 1}
+          Start sprint {sprints.length + 1}
         </button>
       {/if}
       <button type="button" class="btn ghost" title="Untimed, for an open question you have no plan for yet" onclick={() => beginThinking(data)}>
@@ -523,17 +517,6 @@
     display: flex;
     align-items: center;
     gap: 16px;
-  }
-
-  .slots {
-    display: flex;
-    gap: 8px;
-  }
-
-  .slot-n {
-    color: var(--faint);
-    font-size: 14px;
-    font-weight: 600;
   }
 
   .tick {

@@ -20,7 +20,7 @@ describe('sprintBlocksIcs', () => {
   });
 
   it('sizes blocks from the focus length and follows the peak start', () => {
-    const ics = sprintBlocksIcs({ ...DEFAULT_SETTINGS, focusMinutes: 25, peakStart: 7, sprintsPerDay: 3 }, '2026-12-03', STAMP);
+    const ics = sprintBlocksIcs({ ...DEFAULT_SETTINGS, focusMinutes: 25, peakStart: 7, dailyMinutes: 75 }, '2026-12-03', STAMP);
     expect(field(ics, 'DTSTART')).toEqual(['20261203T070000', '20261203T073500', '20261203T081000']);
     expect(field(ics, 'DTEND').at(-1)).toBe('20261203T084500');
   });

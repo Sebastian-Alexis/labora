@@ -23,7 +23,9 @@ export function sprintBlocksIcs(settings: Settings, firstDay: string, now: numbe
   const stamp = new Date(now).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Labora//Focus Sprints//EN'];
-  for (let i = 0; i < settings.sprintsPerDay; i++) {
+  // As many blocks as it takes to reach the daily focus goal.
+  const blocks = Math.max(1, Math.round(settings.dailyMinutes / settings.focusMinutes));
+  for (let i = 0; i < blocks; i++) {
     lines.push(
       'BEGIN:VEVENT',
       `UID:sprint-${i + 1}@labora`,

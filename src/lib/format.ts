@@ -51,3 +51,6 @@ export function age(days: number): string {
 }
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** A length of time in its largest whole unit: 120 → "2 hours", 90 → "90 min". */
+export const span = (mins: number) => (mins % 60 === 0 ? plural(mins / 60, 'hour') : `${mins} min`);

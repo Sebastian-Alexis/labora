@@ -4,7 +4,7 @@
   import { chime, notificationsSupported, primeAudio } from '../lib/alert';
   import { sprintBlocksIcs } from '../lib/calendar';
   import { CHRONOTYPES, windows } from '../lib/energy';
-  import { hourLabel, hourSpan } from '../lib/format';
+  import { hourLabel, hourSpan, span } from '../lib/format';
   import { player, removeAlbum, setAlbum } from '../lib/album.svelte';
   import { dayKey, emptyData, LIMITS } from '../lib/sprint';
   import { data, exportJson, importJson, replaceData } from '../lib/store.svelte';
@@ -66,8 +66,8 @@
   <section class="card">
     <h2>Sprint</h2>
     <div class="setting">
-      <span>Sprints per day</span>
-      <Stepper label="sprints per day" value={data.settings.sprintsPerDay} {...LIMITS.sprintsPerDay} onchange={(v) => (data.settings.sprintsPerDay = v)} />
+      <span>Daily focus goal</span>
+      <Stepper label="daily focus goal" format={span} value={data.settings.dailyMinutes} {...LIMITS.dailyMinutes} onchange={(v) => (data.settings.dailyMinutes = v)} />
     </div>
     <div class="setting">
       <span>Focus length</span>

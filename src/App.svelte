@@ -2,7 +2,7 @@
   import { fade, fly } from 'svelte/transition';
   import Player from './components/Player.svelte';
   import { chime, notify, primeAudio } from './lib/alert';
-  import { countdown } from './lib/format';
+  import { countdown, trackTime } from './lib/format';
   import { endFocus, endLitSprint, remaining } from './lib/sprint';
   import { clock, data } from './lib/store.svelte';
   import type { Phase } from './lib/types';
@@ -67,8 +67,14 @@
   });
 
   $effect(() => {
+    // A focus sprint reads as a stopwatch; breaks and LIT sprints count down.
+    const elapsed = phase === 'focus' && data.session && left !== null ? data.session.plannedMs - left : null;
     document.title =
-      left === null ? 'Labora' : `${countdown(left)} · ${phase === 'break' ? 'Break' : phase ? 'Focus' : 'LITs'}`;
+      elapsed !== null
+        ? `${trackTime(elapsed / 1000)} · Focus`
+        : left === null
+          ? 'Labora'
+          : `${countdown(left)} · ${phase === 'break' ? 'Break' : 'LITs'}`;
   });
 </script>
 
