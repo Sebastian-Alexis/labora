@@ -176,19 +176,29 @@ export function findMit(data: Data, id: string): Task | undefined {
   return undefined;
 }
 
-/** Unfinished MITs from the most recent earlier day that had any MITs. */
+/**
+ * Unfinished MITs from the most recent earlier day that had any MITs, minus
+ * the ones already dealt with: carried into a later day, or waiting in Later.
+ * (The Later check is by text because days saved before carry-overs were
+ * marked still hold unmarked copies of tasks that have since moved there.)
+ */
 export function leftovers(data: Data, today: string): { day: string; mits: Task[] } | null {
   const day = Object.keys(data.days)
     .filter((k) => k < today && data.days[k]!.mits.length > 0)
     .sort()
     .at(-1);
   if (!day) return null;
-  const mits = data.days[day]!.mits.filter((m) => !m.done && !m.movedToLater);
+  const waiting = new Set(data.later.map((l) => l.text.trim().toLowerCase()));
+  const mits = data.days[day]!.mits.filter(
+    (m) => !m.done && !m.carried && !m.movedToLater && !waiting.has(m.text.trim().toLowerCase()),
+  );
   return mits.length ? { day, mits } : null;
 }
 
 export function carryOver(data: Data, today: string): void {
-  for (const mit of leftovers(data, today)?.mits ?? []) addMit(data, today, mit.text);
+  for (const mit of leftovers(data, today)?.mits ?? []) {
+    if (addMit(data, today, mit.text)) mit.carried = true;
+  }
 }
 
 // ---------------------------------------------------------------- later

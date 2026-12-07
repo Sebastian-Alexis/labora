@@ -9,6 +9,8 @@ export interface Task {
   id: string;
   text: string;
   done: boolean;
+  /** Set on a past day's unfinished MIT once it has been carried into a later day. */
+  carried?: true;
   /** Set on a past day's unfinished MIT once it has been moved to the Later list. */
   movedToLater?: true;
 }

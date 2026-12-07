@@ -62,6 +62,41 @@ describe('Later list', () => {
   });
 });
 
+describe('carry-over after tasks have moved on', () => {
+  it("is not offered again once today's carried-over MITs are all put off to Later", () => {
+    const data = emptyData();
+    addMit(data, '2026-12-02', 'essay outline');
+    addMit(data, '2026-12-02', 'lab report');
+    carryOver(data, TODAY);
+    for (const mit of [...data.days[TODAY]!.mits]) mitToLater(data, TODAY, mit.id, NOON);
+
+    expect(data.days[TODAY]!.mits).toEqual([]);
+    expect(leftovers(data, TODAY)).toBeNull();
+    carryOver(data, TODAY);
+    expect(data.days[TODAY]!.mits).toEqual([]);
+    expect(data.later.map((l) => l.text)).toEqual(['essay outline', 'lab report']);
+  });
+
+  it('skips a task already waiting in Later, for days saved before carry-overs were marked', () => {
+    const data = emptyData();
+    addMit(data, '2026-12-02', 'Essay outline');
+    addMit(data, '2026-12-02', 'lab report');
+    addLater(data, 'essay outline ', NOON);
+
+    expect(leftovers(data, TODAY)?.mits.map((m) => m.text)).toEqual(['lab report']);
+    carryOver(data, TODAY);
+    expect(data.days[TODAY]!.mits.map((m) => m.text)).toEqual(['lab report']);
+  });
+
+  it('is not offered again after the carried-over MITs are deleted from today', () => {
+    const data = emptyData();
+    addMit(data, '2026-12-02', 'essay outline');
+    carryOver(data, TODAY);
+    data.days[TODAY]!.mits.length = 0;
+    expect(leftovers(data, TODAY)).toBeNull();
+  });
+});
+
 describe('leftovers moved to Later', () => {
   it('moves only the unfinished MITs and stops offering them for carry-over', () => {
     const data = emptyData();
