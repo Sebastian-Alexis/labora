@@ -93,7 +93,7 @@
       </ul>
     </section>
   {:else}
-    <p class="empty muted">No sprints yet. Your first one is {data.settings.focusMinutes} minutes away.</p>
+    <p class="empty muted">No sprints yet. Start one from Today.</p>
   {/each}
 </div>
 

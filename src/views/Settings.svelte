@@ -70,8 +70,8 @@
       <Stepper label="daily focus goal" format={span} value={data.settings.dailyMinutes} {...LIMITS.dailyMinutes} onchange={(v) => (data.settings.dailyMinutes = v)} />
     </div>
     <div class="setting">
-      <span>Focus length</span>
-      <Stepper label="focus length" format={asMinutes} value={data.settings.focusMinutes} {...LIMITS.focusMinutes} onchange={(v) => (data.settings.focusMinutes = v)} />
+      <span>Sprint target</span>
+      <Stepper label="sprint target" format={asMinutes} value={data.settings.focusMinutes} {...LIMITS.focusMinutes} onchange={(v) => (data.settings.focusMinutes = v)} />
     </div>
     <div class="setting">
       <span>Break length</span>

@@ -3,7 +3,7 @@
   import Player from './components/Player.svelte';
   import { chime, notify, primeAudio } from './lib/alert';
   import { countdown, trackTime } from './lib/format';
-  import { endFocus, endLitSprint, remaining } from './lib/sprint';
+  import { elapsed, endFocus, endLitSprint, remaining } from './lib/sprint';
   import { clock, data } from './lib/store.svelte';
   import type { Phase } from './lib/types';
   import Break from './views/Break.svelte';
@@ -57,7 +57,7 @@
     if (left !== 0) return;
     if (phase === 'focus') {
       endFocus(data, clock.now);
-      signal('Sprint complete', 'Debrief, then take a real break.');
+      signal('Sprint stopped', 'It reached four hours, the longest a sprint can run.');
     } else if (phase === 'break' && was !== null && was > 0) {
       signal('Break over', 'Ready when you are.');
     } else if (data.litSprint) {
@@ -66,12 +66,24 @@
     }
   });
 
+  // A sprint keeps running past its target; crossing it is only a cue.
+  let lastSpent: number | null = null;
+  $effect(() => {
+    const s = data.session;
+    const spent = s && phase === 'focus' ? elapsed(s, clock.now) : null;
+    const was = lastSpent;
+    lastSpent = spent;
+    if (s && spent !== null && was !== null && was < s.targetMs && spent >= s.targetMs) {
+      signal('Target reached', 'Finish when you are ready, or keep going.');
+    }
+  });
+
   $effect(() => {
     // A focus sprint reads as a stopwatch; breaks and LIT sprints count down.
-    const elapsed = phase === 'focus' && data.session && left !== null ? data.session.plannedMs - left : null;
+    const stopwatch = phase === 'focus' && data.session ? elapsed(data.session, clock.now) : null;
     document.title =
-      elapsed !== null
-        ? `${trackTime(elapsed / 1000)} · Focus`
+      stopwatch !== null
+        ? `${trackTime(stopwatch / 1000)} · Focus`
         : left === null
           ? 'Labora'
           : `${countdown(left)} · ${phase === 'break' ? 'Break' : 'LITs'}`;

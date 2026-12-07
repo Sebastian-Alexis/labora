@@ -7,14 +7,14 @@ The goal is two hours of real study a day, run as two focus sprints, and then st
 1. **Scope**: write what you will finish, break it into small steps, and double your time estimate.
 2. **Clear**: phone in another room, Do Not Disturb on, email and chat closed.
 3. **Breathe**: three deep breaths and an intention.
-4. **Focus**: 50 minutes on one task. Stray thoughts go in the parking lot.
+4. **Focus**: a stopwatch that runs until you finish it, with a chime at your target (50 minutes by default). Stray thoughts go in the parking lot.
 5. **Debrief**: what got done, how you feel, what to change next time.
 6. **Break**: five minutes off-screen. Scrolling is not a break.
 
 ## Around the sprint
 
 - **Today** holds up to three most important tasks (MITs), a list of least important tasks (LITs) for the gaps between classes, the parking lot, and the day's sprint tally. Until the first sprint of the day, the task list leads the page.
-- **Every sprint is tied to an MIT.** Scoping asks which one it is for, a goal typed from scratch joins today's list, and the debrief can tick it off.
+- **Every sprint is tied to tasks.** Scoping lets you pick any number of today's MITs and LITs, a goal typed from scratch joins today's MITs, and you tick tasks off during the sprint or in the debrief.
 - **Energy windows.** Pick a chronotype and when your peak starts; Today shows whether you are in your peak, dip, or creative window, and scoping flags a sprint started during the dip.
 - **The last debrief comes back.** Your answer to "how can the next sprint go better?" is shown when you scope the next one.
 - **Later.** A backlog for tasks that matter but not today, folded away under the MITs. One click promotes an item into today's three; each item shows how long it has been waiting, and turns orange after two weeks. It has no due dates, priorities or folders on purpose.

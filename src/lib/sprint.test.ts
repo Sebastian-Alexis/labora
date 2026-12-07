@@ -12,6 +12,7 @@ import {
   dayLog,
   dayStats,
   DEFAULT_SETTINGS,
+  elapsed,
   emptyData,
   endBreak,
   endFocus,
@@ -20,6 +21,7 @@ import {
   lastLesson,
   leftovers,
   MAX_MITS,
+  MAX_SPRINT_MS,
   park,
   parkedToLit,
   parkedToMit,
@@ -29,9 +31,11 @@ import {
   resumeTimer,
   retreat,
   saveDebrief,
+  sessionTasks,
   startFocus,
   startThinking,
   startTimer,
+  toggleTask,
   streak,
   togglePause,
 } from './sprint';
@@ -46,7 +50,7 @@ function sprint(day: string, over: Partial<Sprint> = {}): Sprint {
   return {
     id: `${day}-${Math.random()}`,
     day,
-    mitId: null,
+    tasks: [],
     goal: 'x',
     steps: [],
     plannedMs: 50 * MIN,
@@ -175,7 +179,7 @@ describe('session flow', () => {
     advance(data, TODAY);
     const mits = data.days[TODAY]!.mits;
     expect(mits).toMatchObject([{ text: 'Problem set 4', done: false }]);
-    expect(data.session!.mitId).toBe(mits[0]!.id);
+    expect(data.session!.taskIds).toEqual([mits[0]!.id]);
   });
 
   it('links a typed goal to the task it already names instead of duplicating it', () => {
@@ -185,7 +189,7 @@ describe('session flow', () => {
     data.session!.goal = 'problem set 4';
     advance(data, TODAY);
     expect(data.days[TODAY]!.mits).toHaveLength(1);
-    expect(data.session!.mitId).toBe(data.days[TODAY]!.mits[0]!.id);
+    expect(data.session!.taskIds).toEqual([data.days[TODAY]!.mits[0]!.id]);
   });
 
   it('leaves the sprint unlinked when today already has its three tasks', () => {
@@ -194,7 +198,7 @@ describe('session flow', () => {
     beginSession(data, null);
     data.session!.goal = 'something else';
     advance(data, TODAY);
-    expect(data.session).toMatchObject({ phase: 'cut', mitId: null });
+    expect(data.session).toMatchObject({ phase: 'cut', taskIds: [] });
     expect(data.days[TODAY]!.mits).toHaveLength(3);
   });
 
@@ -207,23 +211,80 @@ describe('session flow', () => {
     expect(data.session!.steps.map((s) => s.minutes)).toEqual([0, 0, 12]);
   });
 
-  it('logs a full sprint when the timer runs out, dated to when it actually ended', () => {
+  it('keeps running past its target and logs whatever was on the clock when finished', () => {
     const data = focusing();
     data.session!.steps.push({ id: 's', text: 'recall', minutes: 10, done: true });
-    // The app was closed and reopened two hours later.
-    endFocus(data, NOON + 120 * MIN);
+    expect(data.session!.targetMs).toBe(50 * MIN);
+    expect(elapsed(data.session!, NOON + 72 * MIN)).toBe(72 * MIN);
+    endFocus(data, NOON + 72 * MIN);
 
     expect(data.session!.phase).toBe('debrief');
     expect(data.sprints).toMatchObject([
       {
         day: '2026-12-03',
         goal: 'Ch. 5 definitions',
-        focusedMs: 50 * MIN,
-        endedAt: NOON + 50 * MIN,
+        tasks: ['Ch. 5 definitions'],
+        plannedMs: 50 * MIN,
+        focusedMs: 72 * MIN,
+        endedAt: NOON + 72 * MIN,
         steps: [{ text: 'recall', done: true }],
       },
     ]);
   });
+
+  it('stops a sprint left running at the cap, dated to when the cap was reached', () => {
+    const data = focusing();
+    // The app was closed and reopened the next morning.
+    endFocus(data, NOON + 20 * 60 * MIN);
+    expect(data.sprints[0]).toMatchObject({ focusedMs: MAX_SPRINT_MS, endedAt: NOON + MAX_SPRINT_MS });
+  });
+
+  it('covers several MITs and LITs at once, with a goal that follows the selection until it is rewritten', () => {
+    const data = emptyData();
+    addMit(data, TODAY, 'Essay outline');
+    addMit(data, TODAY, 'Lab report');
+    addLit(data, 'Email TA');
+    const [essay, lab] = data.days[TODAY]!.mits;
+    const email = data.lits[0]!;
+    beginSession(data, essay!);
+    const s = data.session!;
+
+    toggleTask(data, s, email.id);
+    toggleTask(data, s, lab!.id);
+    expect(s.goal).toBe('Essay outline + Email TA + Lab report');
+    toggleTask(data, s, essay!.id);
+    expect(s.goal).toBe('Email TA + Lab report');
+
+    s.goal = 'Clear the small stuff';
+    toggleTask(data, s, essay!.id);
+    expect(s.goal).toBe('Clear the small stuff');
+    expect(sessionTasks(data, s).map((t) => t.text)).toEqual(['Email TA', 'Lab report', 'Essay outline']);
+
+    advance(data, TODAY);
+    expect(data.days[TODAY]!.mits).toHaveLength(2);
+  });
+
+  it('ticks off only the tasks named in the debrief, MIT or LIT', () => {
+    const data = focusing();
+    addLit(data, 'Email TA');
+    addLit(data, 'Renew book');
+    const s = data.session!;
+    s.taskIds.push(data.lits[0]!.id, data.lits[1]!.id);
+    endFocus(data, NOON + 30 * MIN);
+    saveDebrief(data, { accomplished: '', feeling: 0, improve: '' }, [data.lits[0]!.id, 'not-in-this-sprint'], NOON + 31 * MIN);
+    expect(data.lits.map((l) => l.done)).toEqual([true, false]);
+    expect(data.days[TODAY]!.mits[0]!.done).toBe(false);
+    expect(data.sprints[0]!.tasks).toEqual(['Ch. 5 definitions', 'Email TA', 'Renew book']);
+  });
+
+  it('restores a session saved when a sprint had one task and a fixed length', () => {
+    const { taskIds, targetMs, ...old } = focusing().session!;
+    const stored = { ...focusing(), session: { ...old, mitId: 'm1', plannedMs: 50 * MIN } };
+    const session = parseData(JSON.stringify(stored)).session!;
+    expect(session).toMatchObject({ taskIds: ['m1'], targetMs: 50 * MIN, plannedMs: 50 * MIN });
+    expect(session).not.toHaveProperty('mitId');
+  });
+
 
   it('logs a sprint finished by hand with the time actually focused', () => {
     const data = focusing();
@@ -269,7 +330,7 @@ describe('session flow', () => {
   it('saves the debrief, ticks the linked task only when asked, and starts the break timer', () => {
     const data = focusing();
     endFocus(data, NOON + 50 * MIN);
-    saveDebrief(data, { accomplished: ' all defs ', feeling: 4, improve: '' }, true, NOON + 52 * MIN);
+    saveDebrief(data, { accomplished: ' all defs ', feeling: 4, improve: '' }, data.session!.taskIds, NOON + 52 * MIN);
 
     expect(data.sprints[0]!.debrief).toEqual({ accomplished: 'all defs', feeling: 4, improve: '' });
     expect(data.days['2026-12-03']!.mits[0]!.done).toBe(true);
@@ -281,7 +342,7 @@ describe('session flow', () => {
     for (const took of [true, false]) {
       const data = focusing();
       endFocus(data, NOON + 50 * MIN);
-      saveDebrief(data, { accomplished: '', feeling: 0, improve: '' }, false, NOON + 52 * MIN);
+      saveDebrief(data, { accomplished: '', feeling: 0, improve: '' }, [], NOON + 52 * MIN);
       endBreak(data, took);
       expect(data.session).toBeNull();
       expect(dayStats(data, '2026-12-03').breaks).toBe(took ? 1 : 0);
@@ -366,7 +427,7 @@ describe('parseData', () => {
     const data = focusing();
     endFocus(data, NOON + 50 * MIN);
     expect(parseData(JSON.stringify(data)).session?.phase).toBe('debrief');
-    saveDebrief(data, { accomplished: '', feeling: 0, improve: '' }, false, NOON + 52 * MIN);
+    saveDebrief(data, { accomplished: '', feeling: 0, improve: '' }, [], NOON + 52 * MIN);
     expect(parseData(JSON.stringify(data)).session?.phase).toBe('break');
   });
 
@@ -428,7 +489,7 @@ describe('group end time', () => {
     expect(groupEnd('soon', NOON)).toBeNull();
   });
 
-  it('runs the sprint exactly until the shared end', () => {
+  it('aims the sprint at the shared end without stopping there', () => {
     const data = emptyData();
     beginSession(data, null);
     data.session!.goal = 'group work';
@@ -436,9 +497,10 @@ describe('group end time', () => {
     advance(data, TODAY);
     const end = groupEnd('12:40', NOON + 2 * MIN)!;
     startFocus(data, NOON + 2 * MIN, end);
-    expect(remaining(data.session!.timer!, NOON + 10 * MIN)).toBe(30 * MIN);
-    endFocus(data, end);
-    expect(data.sprints[0]).toMatchObject({ focusedMs: 38 * MIN, endedAt: end });
+    expect(data.session!.targetMs).toBe(38 * MIN);
+    expect(data.session!.phase).toBe('focus');
+    endFocus(data, end + 5 * MIN);
+    expect(data.sprints[0]).toMatchObject({ plannedMs: 38 * MIN, focusedMs: 43 * MIN });
   });
 });
 

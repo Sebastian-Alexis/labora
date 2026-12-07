@@ -2,23 +2,24 @@
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
   import { minutes, plural, timeOfDay, trackTime } from '../lib/format';
-  import { endFocus, park, remaining, togglePause } from '../lib/sprint';
+  import { elapsed, endFocus, park, sessionTasks, togglePause } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
 
   const session = $derived(data.session);
   const timer = $derived(session?.timer ?? null);
-  const left = $derived(timer ? remaining(timer, clock.now) : 0);
+  const spent = $derived(session ? elapsed(session, clock.now) : 0);
+  const target = $derived(session?.targetMs ?? 0);
   const paused = $derived(timer?.endsAt === null);
+  const tasks = $derived(session ? sessionTasks(data, session) : []);
   const parked = $derived(data.parking.filter((p) => !p.done).length);
 
   let thought = $state('');
   let confirming = $state(false);
   let copied = $state(false);
 
-  // For group sprints: the leader posts when the timer ends.
+  // For group sprints: the leader posts when the sprint is due to end.
   async function copyEnd() {
-    if (timer?.endsAt == null) return;
-    await navigator.clipboard.writeText(`Focus sprint ends at ${timeOfDay(timer.endsAt)}`);
+    await navigator.clipboard.writeText(`Focus sprint ends at ${timeOfDay(Date.now() + target - spent)}`);
     copied = true;
     setTimeout(() => (copied = false), 1500);
   }
@@ -43,20 +44,30 @@
   <div class="stack focus">
     <p class="goal">{session.goal}</p>
 
-    <Ring progress={1 - left / session.plannedMs} size={290} stroke={9}>
-      <!-- A stopwatch: time put in, rather than time left. -->
-      <div class="time num" class:paused>{trackTime((session.plannedMs - left) / 1000)}</div>
+    <Ring progress={Math.min(1, spent / target)} size={290} stroke={9}>
+      <!-- A stopwatch: it counts up until the sprint is finished by hand. -->
+      <div class="time num" class:paused>{trackTime(spent / 1000)}</div>
       <div class="muted small num">
         {#if paused}
           Paused
-        {:else if timer.endsAt !== null}
-          of {minutes(session.plannedMs)} min · until {timeOfDay(timer.endsAt)}
+        {:else if spent < target}
+          aiming for {minutes(target)} min · {timeOfDay(clock.now + target - spent)}
+        {:else}
+          past your {minutes(target)} min target · finish when ready
         {/if}
       </div>
     </Ring>
 
-    {#if session.steps.length}
+    {#if tasks.length > 1 || session.steps.length}
       <ul class="card rows steps">
+        {#if tasks.length > 1}
+          {#each tasks as task (task.id)}
+            <li class="row">
+              <Check checked={task.done} label="Done: {task.text}" onchange={(v) => (task.done = v)} />
+              <span class="text task" class:struck={task.done}>{task.text}</span>
+            </li>
+          {/each}
+        {/if}
         {#each session.steps as step (step.id)}
           <li class="row">
             <Check checked={step.done} label="Done: {step.text}" onchange={(v) => (step.done = v)} />
@@ -82,7 +93,7 @@
         <button type="button" class="btn ghost" onclick={() => togglePause(data, Date.now())}>
           {paused ? 'Resume' : 'Pause'}
         </button>
-        {#if !paused}
+        {#if !paused && spent < target}
           <button type="button" class="btn ghost" title="Share with a group so everyone ends together" onclick={copyEnd}>
             {copied ? 'Copied' : 'Copy end time'}
           </button>
@@ -97,6 +108,10 @@
   .focus {
     align-items: center;
     gap: 22px;
+  }
+
+  .task {
+    font-weight: 600;
   }
 
   .goal {

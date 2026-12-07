@@ -1,13 +1,15 @@
 <script lang="ts">
   import { windows, zoneAt } from '../lib/energy';
   import { hourSpan } from '../lib/format';
-  import { addStep, advance, dayKey, findMit, lastLesson, MAX_MITS, removeTask, retreat, selectMit } from '../lib/sprint';
+  import { addStep, advance, dayKey, lastLesson, MAX_MITS, removeTask, retreat, sessionTasks, toggleTask } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
 
   const session = $derived(data.session);
   const today = $derived(dayKey(clock.now));
   const todayMits = $derived(data.days[today]?.mits ?? []);
-  const linked = $derived(session?.mitId ? findMit(data, session.mitId) : undefined);
+  const picked = $derived(session ? sessionTasks(data, session) : []);
+  const openMits = $derived(todayMits.filter((m) => !m.done));
+  const openLits = $derived(data.lits.filter((l) => !l.done));
   const focusMinutes = $derived(data.settings.focusMinutes);
   const estimate = $derived((session?.steps ?? []).reduce((sum, step) => sum + step.minutes, 0));
   const lesson = $derived(lastLesson(data.sprints));
@@ -55,12 +57,13 @@
     {/if}
 
     <section class="card">
-      {#if todayMits.some((m) => !m.done)}
-        <span class="label" id="mit-label">Which task is this sprint for?</span>
-        <div class="chips" role="radiogroup" aria-labelledby="mit-label">
-          {#each todayMits.filter((m) => !m.done) as mit (mit.id)}
-            <button type="button" class="chip" class:on={session.mitId === mit.id} role="radio" aria-checked={session.mitId === mit.id} onclick={() => selectMit(session, mit)}>
-              {mit.text}
+      {#if openMits.length || openLits.length}
+        <span class="label" id="task-label">What is this sprint for? Pick as many as you like.</span>
+        <div class="chips" role="group" aria-labelledby="task-label">
+          {#each [...openMits, ...openLits] as task (task.id)}
+            {@const on = session.taskIds.includes(task.id)}
+            <button type="button" class="chip" class:on role="checkbox" aria-checked={on} onclick={() => toggleTask(data, session, task.id)}>
+              {task.text}{#if openLits.includes(task)}<span class="kind">LIT</span>{/if}
             </button>
           {/each}
         </div>
@@ -74,9 +77,9 @@
         {@attach (el) => el.focus({ preventScroll: true })}
       />
       <p class="muted small tip">
-        {#if !linked && todayMits.length < MAX_MITS}
+        {#if !picked.length && todayMits.length < MAX_MITS}
           Not one of today's tasks yet, so it will be added to them.
-        {:else if !linked}
+        {:else if !picked.length}
           Today already has {MAX_MITS} tasks, so this sprint won't count toward one.
         {/if}
         Studying? Scope recall and self-testing. Rereading and highlighting barely work.
@@ -174,6 +177,14 @@
 
   .chip:hover {
     color: var(--fg);
+  }
+
+  .kind {
+    margin-left: 6px;
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    opacity: 0.6;
   }
 
   .chip.on {

@@ -43,7 +43,7 @@
     <h1>{cue}</h1>
     <p class="lede num">
       {#if finished}
-        For the next {data.settings.focusMinutes} minutes, only this:
+        Until you stop the clock, only this:
       {:else}
         Breath {breath + 1} of {BREATHS}. Set an intention to focus.
       {/if}
@@ -67,7 +67,7 @@
   <div class="actions">
     <button type="button" class="btn ghost" onclick={() => retreat(data)}>Back</button>
     <button type="button" class="btn primary lg" disabled={blocked} onclick={start}>
-      {sharedEnd === null ? `Start ${data.settings.focusMinutes}-minute sprint` : `Start sprint to ${timeOfDay(sharedEnd)}`}
+      {sharedEnd === null ? 'Start sprint' : `Start sprint to ${timeOfDay(sharedEnd)}`}
     </button>
   </div>
 </div>

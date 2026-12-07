@@ -1,20 +1,21 @@
 <script lang="ts">
   import Check from '../components/Check.svelte';
   import { FEELINGS, minutes } from '../lib/format';
-  import { findMit, saveDebrief, sessionSprint } from '../lib/sprint';
+  import { saveDebrief, sessionSprint, sessionTasks } from '../lib/sprint';
   import { data } from '../lib/store.svelte';
 
   const sprint = $derived(sessionSprint(data));
-  const mit = $derived(data.session?.mitId ? findMit(data, data.session.mitId) : undefined);
+  // Tasks the sprint was for that weren't already ticked off during it.
+  const open = $derived(data.session ? sessionTasks(data, data.session).filter((t) => !t.done) : []);
   const stepsDone = $derived(sprint?.steps.filter((s) => s.done).length ?? 0);
 
   let accomplished = $state('');
   let feeling = $state(0);
   let improve = $state('');
-  let mitDone = $state(false);
+  let doneIds = $state<string[]>([]);
 
   function save() {
-    saveDebrief(data, { accomplished, feeling, improve }, mitDone, Date.now());
+    saveDebrief(data, { accomplished, feeling, improve }, doneIds, Date.now());
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -55,12 +56,17 @@
         <textarea id="improve" class="field" bind:value={improve}></textarea>
       </div>
 
-      {#if mit && !mit.done}
+      {#each open as task (task.id)}
+        {@const on = doneIds.includes(task.id)}
         <div class="mit">
-          <Check checked={mitDone} label="Mark task done: {mit.text}" onchange={(v) => (mitDone = v)} />
-          <span>Finished <strong>{mit.text}</strong></span>
+          <Check
+            checked={on}
+            label="Mark task done: {task.text}"
+            onchange={(v) => (doneIds = v ? [...doneIds, task.id] : doneIds.filter((id) => id !== task.id))}
+          />
+          <span>Finished <strong>{task.text}</strong></span>
         </div>
-      {/if}
+      {/each}
     </section>
 
     <div class="actions end">

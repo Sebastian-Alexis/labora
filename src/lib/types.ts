@@ -53,9 +53,11 @@ export interface Sprint {
   id: string;
   /** Local YYYY-MM-DD of the moment focus started. */
   day: string;
-  mitId: string | null;
+  /** Names of the MITs and LITs the sprint was for. */
+  tasks: string[];
   goal: string;
   steps: Step[];
+  /** The length the sprint aimed for; it may have run shorter or longer. */
   plannedMs: number;
   focusedMs: number;
   startedAt: number;
@@ -69,7 +71,8 @@ export interface Sprint {
 /** The sprint in progress, from scoping until the brain break ends. */
 export interface Session {
   phase: Phase;
-  mitId: string | null;
+  /** Ids of the MITs and LITs this sprint is for. */
+  taskIds: string[];
   goal: string;
   steps: Step[];
   /** Ids of ticked distraction-checklist items. */
@@ -77,7 +80,10 @@ export interface Session {
   /** Focus timer during `focus`, break timer during `break`. */
   timer: Timer | null;
   startedAt: number | null;
+  /** Length of the running timer: the cap on a sprint, since focus counts up. */
   plannedMs: number;
+  /** How long the sprint aims to run. Reaching it is a cue, not a stop. */
+  targetMs: number;
   /** Set once focus ends and the sprint is logged. */
   sprintId: string | null;
 }

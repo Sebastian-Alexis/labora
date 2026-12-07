@@ -241,20 +241,38 @@ export function beginSession(data: Data, mit: Task | null): void {
   if (busy(data)) return;
   data.session = {
     phase: 'scope',
-    mitId: mit?.id ?? null,
+    taskIds: mit ? [mit.id] : [],
     goal: mit?.text ?? '',
     steps: [],
     cut: [],
     timer: null,
     startedAt: null,
     plannedMs: 0,
+    targetMs: 0,
     sprintId: null,
   };
 }
 
-export function selectMit(session: Session, mit: Task): void {
-  session.mitId = mit.id;
-  session.goal = mit.text;
+/** An MIT (on any day) or a LIT, by id. */
+export function findTask(data: Data, id: string): Task | undefined {
+  return findMit(data, id) ?? data.lits.find((l) => l.id === id);
+}
+
+/** The tasks a sprint is for, skipping any that have since been deleted. */
+export function sessionTasks(data: Data, session: Session): Task[] {
+  return session.taskIds.flatMap((id) => findTask(data, id) ?? []);
+}
+
+const joined = (tasks: Task[]) => tasks.map((t) => t.text).join(' + ');
+
+/**
+ * Add a task to the sprint or take it off. The goal follows the selection
+ * for as long as it hasn't been rewritten by hand.
+ */
+export function toggleTask(data: Data, session: Session, id: string): void {
+  const before = joined(sessionTasks(data, session));
+  session.taskIds = session.taskIds.includes(id) ? session.taskIds.filter((x) => x !== id) : [...session.taskIds, id];
+  if (!session.goal.trim() || session.goal === before) session.goal = joined(sessionTasks(data, session));
 }
 
 export function addStep(session: Session, text: string, minutes: number): boolean {
@@ -272,7 +290,7 @@ export function addStep(session: Session, text: string, minutes: number): boolea
 const SETUP: readonly Phase[] = ['scope', 'cut', 'breathe'];
 
 /**
- * Every sprint should move an MIT forward. A goal typed without picking one
+ * Every sprint should move a task forward. A goal typed without picking any
  * joins today's MITs, or links to the one it already names; it stays unlinked
  * only when today's list is full.
  */
@@ -292,7 +310,10 @@ export function advance(data: Data, today: string): void {
   if (i === -1 || i === SETUP.length - 1) return;
   if (s.phase === 'scope') {
     if (!s.goal.trim()) return;
-    if (!s.mitId || !findMit(data, s.mitId)) s.mitId = linkGoal(data, today, s.goal);
+    if (sessionTasks(data, s).length === 0) {
+      const id = linkGoal(data, today, s.goal);
+      s.taskIds = id ? [id] : [];
+    }
   }
   s.phase = SETUP[i + 1]!;
 }
@@ -321,14 +342,26 @@ export function groupEnd(hhmm: string, now: number): number | null {
   return minutes >= LIMITS.focusMinutes.min && minutes <= LIMITS.focusMinutes.max ? end.getTime() : null;
 }
 
-/** Start the focus timer for the configured length, or until a shared `endsAt`. */
+/**
+ * A sprint is a stopwatch: it runs until it is finished by hand. This cap
+ * only exists so one left running by mistake can't log a whole night.
+ */
+export const MAX_SPRINT_MS = 4 * 3_600_000;
+
+/** Start the stopwatch, aiming for the configured length or for a shared `endsAt`. */
 export function startFocus(data: Data, now: number, endsAt: number | null = null): void {
   const s = data.session;
   if (!s || s.phase !== 'breathe') return;
-  s.plannedMs = endsAt === null ? data.settings.focusMinutes * 60_000 : endsAt - now;
+  s.targetMs = endsAt === null ? data.settings.focusMinutes * 60_000 : endsAt - now;
+  s.plannedMs = MAX_SPRINT_MS;
   s.timer = startTimer(s.plannedMs, now);
   s.startedAt = now;
   s.phase = 'focus';
+}
+
+/** Time on the stopwatch so far, not counting pauses. */
+export function elapsed(session: Session, now: number): number {
+  return session.timer ? session.plannedMs - remaining(session.timer, now) : 0;
 }
 
 export function togglePause(data: Data, now: number): void {
@@ -338,8 +371,8 @@ export function togglePause(data: Data, now: number): void {
 }
 
 /**
- * Log the sprint and move to the debrief. Works both when the timer has run
- * out (possibly a while ago, if the app was closed) and when ending early.
+ * Log the sprint and move to the debrief: when it is finished by hand, or
+ * when it hits the cap (possibly a while ago, if the app was closed).
  */
 export function endFocus(data: Data, now: number): void {
   const s = data.session;
@@ -348,10 +381,10 @@ export function endFocus(data: Data, now: number): void {
   const sprint: Sprint = {
     id: uid(),
     day: dayKey(s.startedAt),
-    mitId: s.mitId,
+    tasks: sessionTasks(data, s).map((t) => t.text),
     goal: s.goal.trim(),
     steps: s.steps.map((step) => ({ ...step })),
-    plannedMs: s.plannedMs,
+    plannedMs: s.targetMs,
     focusedMs: s.plannedMs - left,
     startedAt: s.startedAt,
     endedAt: s.timer.endsAt !== null && left === 0 ? s.timer.endsAt : now,
@@ -370,7 +403,8 @@ export function sessionSprint(data: Data): Sprint | undefined {
   return id ? data.sprints.find((x) => x.id === id) : undefined;
 }
 
-export function saveDebrief(data: Data, debrief: Debrief, mitDone: boolean, now: number): void {
+/** Save the debrief, tick off the sprint's tasks named in `doneIds`, and start the break. */
+export function saveDebrief(data: Data, debrief: Debrief, doneIds: string[], now: number): void {
   const s = data.session;
   const sprint = sessionSprint(data);
   if (!s || s.phase !== 'debrief' || !sprint) return;
@@ -379,9 +413,8 @@ export function saveDebrief(data: Data, debrief: Debrief, mitDone: boolean, now:
     feeling: debrief.feeling,
     improve: debrief.improve.trim(),
   };
-  if (mitDone && s.mitId) {
-    const mit = findMit(data, s.mitId);
-    if (mit) mit.done = true;
+  for (const task of sessionTasks(data, s)) {
+    if (doneIds.includes(task.id)) task.done = true;
   }
   s.timer = startTimer(data.settings.breakMinutes * 60_000, now);
   s.phase = 'break';
@@ -652,6 +685,16 @@ function singleHome(
   return { days, parking: lot };
 }
 
+/** A session saved before sprints could cover several tasks, or ran open-ended, lacks the newer fields. */
+function restoreSession(v: unknown): Session {
+  const { mitId, ...s } = v as Session & { mitId?: string | null };
+  return {
+    ...s,
+    taskIds: Array.isArray(s.taskIds) ? s.taskIds.filter((id) => typeof id === 'string') : mitId ? [mitId] : [],
+    targetMs: Number.isFinite(s.targetMs) ? s.targetMs : s.plannedMs,
+  };
+}
+
 /** Parse stored or exported JSON, rejecting anything that isn't Labora data. */
 export function parseData(raw: string): Data {
   let v: unknown;
@@ -698,15 +741,16 @@ export function parseData(raw: string): Data {
     lits: lits as Task[],
     later: later as LaterItem[],
     // Sprints logged before energy zones existed are placed by the current
-    // peak hours, the only ones known. `completed` is a retired field that
-    // older saves still carry.
-    sprints: (v.sprints as (Sprint & { completed?: boolean })[]).map(({ completed, ...s }) => ({
+    // peak hours, the only ones known. `completed` and `mitId` are retired
+    // fields that older saves still carry.
+    sprints: (v.sprints as (Sprint & { completed?: boolean; mitId?: string | null })[]).map(({ completed, mitId, ...s }) => ({
       ...s,
+      tasks: Array.isArray(s.tasks) ? s.tasks : [],
       zone: s.zone ?? zoneAt(settings.peakStart, s.startedAt),
     })),
     thinks: thinks as Think[],
     litSprints: litSprints as LitSprint[],
-    session: isSession(v.session, v.sprints) ? (v.session as unknown as Session) : null,
+    session: isSession(v.session, v.sprints) ? restoreSession(v.session) : null,
     thinking: isThinking(v.thinking) ? (v.thinking as unknown as Thinking) : null,
     litSprint: isLitSession(v.litSprint) ? (v.litSprint as unknown as LitSession) : null,
   };
