@@ -9,10 +9,6 @@ export interface Task {
   id: string;
   text: string;
   done: boolean;
-  /** Set on a past day's unfinished MIT once it has been carried into a later day. */
-  carried?: true;
-  /** Set on a past day's unfinished MIT once it has been moved to the Later list. */
-  movedToLater?: true;
 }
 
 /** Important, but not for today: a backlog that feeds the MIT list. */
@@ -33,8 +29,11 @@ export interface Step {
 export interface Day {
   /** Most Important Tasks, capped at MAX_MITS. */
   mits: Task[];
-  /** Parking lot: thoughts captured mid-sprint to deal with later. */
-  parking: Task[];
+}
+
+/** A thought captured mid-sprint, to deal with later. */
+export interface Parked extends Task {
+  parkedAt: number;
 }
 
 /** `endsAt` is a wall-clock deadline while running and null while paused. */
@@ -140,6 +139,8 @@ export interface Data {
   days: Record<string, Day>;
   /** Least Important Tasks: small admin that carries over until done. */
   lits: Task[];
+  /** The parking lot: one list across days. */
+  parking: Parked[];
   later: LaterItem[];
   sprints: Sprint[];
   thinks: Think[];

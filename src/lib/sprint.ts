@@ -6,6 +6,7 @@ import type {
   LaterItem,
   LitSession,
   LitSprint,
+  Parked,
   Phase,
   Session,
   Settings,
@@ -47,6 +48,7 @@ export function emptyData(): Data {
     settings: { ...DEFAULT_SETTINGS },
     days: {},
     lits: [],
+    parking: [],
     later: [],
     sprints: [],
     thinks: [],
@@ -110,10 +112,14 @@ export function resumeTimer(timer: Timer, now: number): Timer {
   return timer.endsAt === null ? startTimer(timer.remainingMs, now) : timer;
 }
 
-// ---------------------------------------------------------------- day lists
+// ---------------------------------------------------------------- lists
+//
+// Every task lives in exactly one place. Moving it (carrying an MIT into
+// today, sending a parked thought to Later) takes it out of where it was, so
+// no two parts of the app can show different versions of the same thing.
 
 function ensureDay(data: Data, key: string): Day {
-  if (!data.days[key]) data.days[key] = { mits: [], parking: [] };
+  if (!data.days[key]) data.days[key] = { mits: [] };
   return data.days[key];
 }
 
@@ -125,10 +131,11 @@ export function addMit(data: Data, day: string, text: string): boolean {
   return true;
 }
 
-export function park(data: Data, day: string, text: string): boolean {
+/** The parking lot is one list, not one per day: a thought stays in it until it is dealt with. */
+export function park(data: Data, text: string, now: number): boolean {
   const clean = text.trim();
   if (!clean) return false;
-  ensureDay(data, day).parking.push({ id: uid(), text: clean, done: false });
+  data.parking.push({ id: uid(), text: clean, done: false, parkedAt: now });
   return true;
 }
 
@@ -144,27 +151,17 @@ export function addLit(data: Data, text: string): boolean {
   return true;
 }
 
-/** Parked thoughts from earlier days that were never dealt with, oldest first. */
-export function staleParking(data: Data, today: string): { day: string; item: Task }[] {
-  return Object.keys(data.days)
-    .filter((day) => day < today)
-    .sort()
-    .flatMap((day) => data.days[day]!.parking.filter((item) => !item.done).map((item) => ({ day, item })));
-}
-
 /** Triage: a parked thought turns out to be small admin. */
-export function parkedToLit(data: Data, day: string, id: string): void {
-  const parking = data.days[day]?.parking ?? [];
-  const item = parking.find((p) => p.id === id);
-  if (item && addLit(data, item.text)) removeTask(parking, id);
+export function parkedToLit(data: Data, id: string): void {
+  const item = data.parking.find((p) => p.id === id);
+  if (item && addLit(data, item.text)) removeTask(data.parking, id);
 }
 
 /** Triage: a parked thought is real work for `target` day. Fails when that day's MITs are full. */
-export function parkedToMit(data: Data, day: string, id: string, target: string): boolean {
-  const parking = data.days[day]?.parking ?? [];
-  const item = parking.find((p) => p.id === id);
+export function parkedToMit(data: Data, id: string, target: string): boolean {
+  const item = data.parking.find((p) => p.id === id);
   if (!item || !addMit(data, target, item.text)) return false;
-  removeTask(parking, id);
+  removeTask(data.parking, id);
   return true;
 }
 
@@ -176,28 +173,28 @@ export function findMit(data: Data, id: string): Task | undefined {
   return undefined;
 }
 
-/**
- * Unfinished MITs from the most recent earlier day that had any MITs, minus
- * the ones already dealt with: carried into a later day, or waiting in Later.
- * (The Later check is by text because days saved before carry-overs were
- * marked still hold unmarked copies of tasks that have since moved there.)
- */
-export function leftovers(data: Data, today: string): { day: string; mits: Task[] } | null {
-  const day = Object.keys(data.days)
-    .filter((k) => k < today && data.days[k]!.mits.length > 0)
+/** Unfinished MITs still sitting on days before `today`, oldest first. */
+export function leftovers(data: Data, today: string): Task[] {
+  return Object.keys(data.days)
+    .filter((day) => day < today)
     .sort()
-    .at(-1);
-  if (!day) return null;
-  const waiting = new Set(data.later.map((l) => l.text.trim().toLowerCase()));
-  const mits = data.days[day]!.mits.filter(
-    (m) => !m.done && !m.carried && !m.movedToLater && !waiting.has(m.text.trim().toLowerCase()),
-  );
-  return mits.length ? { day, mits } : null;
+    .flatMap((day) => data.days[day]!.mits.filter((m) => !m.done));
 }
 
+function takeOffItsDay(data: Data, id: string): void {
+  for (const day of Object.values(data.days)) removeTask(day.mits, id);
+}
+
+/**
+ * Move leftover MITs into `today`, as many as fit, keeping their ids so
+ * sprints already run on them stay linked. The rest stay where they are.
+ */
 export function carryOver(data: Data, today: string): void {
-  for (const mit of leftovers(data, today)?.mits ?? []) {
-    if (addMit(data, today, mit.text)) mit.carried = true;
+  const mits = ensureDay(data, today).mits;
+  for (const { id, text } of leftovers(data, today)) {
+    if (mits.length >= MAX_MITS) return;
+    takeOffItsDay(data, id);
+    mits.push({ id, text, done: false });
   }
 }
 
@@ -219,28 +216,20 @@ export function laterToMit(data: Data, id: string, today: string): boolean {
 }
 
 /** Triage: a parked thought is important, but not for today or tomorrow. */
-export function parkedToLater(data: Data, day: string, id: string, now: number): void {
-  const parking = data.days[day]?.parking ?? [];
-  const item = parking.find((p) => p.id === id);
-  if (item && addLater(data, item.text, now)) removeTask(parking, id);
+export function parkedToLater(data: Data, id: string, now: number): void {
+  const item = data.parking.find((p) => p.id === id);
+  if (item && addLater(data, item.text, now)) removeTask(data.parking, id);
 }
 
-/** Take an MIT off `day`'s list and keep it for later, freeing its slot. */
-export function mitToLater(data: Data, day: string, id: string, now: number): void {
-  const mits = data.days[day]?.mits ?? [];
-  const mit = mits.find((m) => m.id === id);
-  if (mit && addLater(data, mit.text, now)) removeTask(mits, id);
+/** Take an MIT off whichever day holds it and keep it for later. */
+export function mitToLater(data: Data, id: string, now: number): void {
+  const mit = findMit(data, id);
+  if (mit && addLater(data, mit.text, now)) takeOffItsDay(data, id);
 }
 
-/**
- * Move the unfinished MITs of the last planned day to Later instead of
- * carrying them into today. They stay on that day's record, marked, so the
- * carry-over offer doesn't fall back to an even older day's list.
- */
+/** Move every leftover MIT to Later instead of carrying it into today. */
 export function leftoversToLater(data: Data, today: string, now: number): void {
-  for (const mit of leftovers(data, today)?.mits ?? []) {
-    if (addLater(data, mit.text, now)) mit.movedToLater = true;
-  }
+  for (const mit of leftovers(data, today)) mitToLater(data, mit.id, now);
 }
 
 // ---------------------------------------------------------------- session
@@ -480,15 +469,18 @@ export interface DayStats {
   focusedMs: number;
 }
 
-export function dayStats(sprints: Sprint[], day: string, litSprints: LitSprint[] = []): DayStats {
+// Stats and the activity log are worked out from the whole of `data` in one
+// place, so Today and History can never count or list a day differently.
+
+export function dayStats(data: Data, day: string): DayStats {
   const stats: DayStats = { sprints: 0, breaks: 0, focusedMs: 0 };
-  for (const s of sprints) {
+  for (const s of data.sprints) {
     if (s.day !== day) continue;
     stats.sprints++;
     if (s.tookBreak) stats.breaks++;
     stats.focusedMs += s.focusedMs;
   }
-  for (const l of litSprints) {
+  for (const l of data.litSprints) {
     if (l.day === day) stats.focusedMs += l.endedAt - l.startedAt;
   }
   return stats;
@@ -498,8 +490,9 @@ export function dayStats(sprints: Sprint[], day: string, litSprints: LitSprint[]
  * Consecutive days that reached the daily focus goal. Today counts once its
  * goal is met; until then the streak that ended yesterday is still alive.
  */
-export function streak(sprints: Sprint[], litSprints: LitSprint[], goalMs: number, today: string): number {
-  const met = (day: string) => dayStats(sprints, day, litSprints).focusedMs >= goalMs;
+export function streak(data: Data, today: string): number {
+  const goalMs = data.settings.dailyMinutes * 60_000;
+  const met = (day: string) => dayStats(data, day).focusedMs >= goalMs;
   let day = met(today) ? today : addDays(today, -1);
   let n = 0;
   while (met(day)) {
@@ -507,6 +500,27 @@ export function streak(sprints: Sprint[], litSprints: LitSprint[], goalMs: numbe
     day = addDays(day, -1);
   }
   return n;
+}
+
+/** One thing that happened on a day. */
+export type LogEntry =
+  | { kind: 'sprint'; at: number; sprint: Sprint }
+  | { kind: 'lits'; at: number; run: LitSprint }
+  | { kind: 'think'; at: number; think: Think };
+
+/** Everything logged on `day`, in the order it happened. */
+export function dayLog(data: Data, day: string): LogEntry[] {
+  const entries: LogEntry[] = [
+    ...data.sprints.filter((s) => s.day === day).map((sprint) => ({ kind: 'sprint' as const, at: sprint.startedAt, sprint })),
+    ...data.litSprints.filter((r) => r.day === day).map((run) => ({ kind: 'lits' as const, at: run.startedAt, run })),
+    ...data.thinks.filter((t) => t.day === day).map((think) => ({ kind: 'think' as const, at: think.startedAt, think })),
+  ];
+  return entries.sort((a, b) => a.at - b.at);
+}
+
+/** Days with anything logged, newest first. */
+export function loggedDays(data: Data): string[] {
+  return [...new Set([...data.sprints, ...data.litSprints, ...data.thinks].map((x) => x.day))].sort().reverse();
 }
 
 /** The most recent answer to "how can the next sprint go better?". */
@@ -528,6 +542,8 @@ function clampSetting(v: unknown, key: keyof typeof LIMITS): number {
 
 const isTask = (v: unknown) =>
   isObj(v) && typeof v.id === 'string' && typeof v.text === 'string' && typeof v.done === 'boolean';
+
+const isParked = (v: unknown) => isTask(v) && typeof (v as Record<string, unknown>).parkedAt === 'number';
 
 const isSprint = (v: unknown) =>
   isObj(v) &&
@@ -600,6 +616,42 @@ function isSession(v: unknown, sprints: unknown[]): boolean {
   }
 }
 
+type StoredMit = Task & { carried?: true; movedToLater?: true };
+type StoredDay = { mits: StoredMit[]; parking?: Task[] };
+
+/**
+ * Bring older saves to "every task lives in one place". They kept a parking
+ * lot per day, and left a copy of each carried-over MIT on the day it came
+ * from. Per-day parking is merged into the one list, dated by its day. Stale
+ * MIT copies are dropped: ones marked as moved on, and, for saves from before
+ * the single parking lot (the only ones that hold unmarked copies), unfinished
+ * ones whose name reappears on a later day or in the Later list.
+ */
+function singleHome(
+  stored: Record<string, StoredDay>,
+  parking: Parked[] | undefined,
+  later: LaterItem[],
+): { days: Record<string, Day>; parking: Parked[] } {
+  const keys = Object.keys(stored).sort();
+  const name = (t: { text: string }) => t.text.trim().toLowerCase();
+  const waiting = new Set(later.map(name));
+  const days: Record<string, Day> = {};
+  const lot = [...(parking ?? [])];
+  keys.forEach((key, i) => {
+    const day = stored[key]!;
+    const newer = new Set(keys.slice(i + 1).flatMap((k) => stored[k]!.mits.map(name)));
+    const isLatest = i === keys.length - 1;
+    const isCopy = (m: StoredMit) =>
+      m.carried ||
+      m.movedToLater ||
+      (parking === undefined && !m.done && (newer.has(name(m)) || (!isLatest && waiting.has(name(m)))));
+    days[key] = { mits: day.mits.filter((m) => !isCopy(m)).map(({ id, text, done }) => ({ id, text, done })) };
+    const noon = keyToDate(key).setHours(12);
+    for (const p of day.parking ?? []) lot.push({ id: p.id, text: p.text, done: p.done, parkedAt: noon });
+  });
+  return { days, parking: lot };
+}
+
 /** Parse stored or exported JSON, rejecting anything that isn't Labora data. */
 export function parseData(raw: string): Data {
   let v: unknown;
@@ -612,9 +664,10 @@ export function parseData(raw: string): Data {
   if (!isObj(v) || v.version !== 1 || !isObj(v.days) || !Array.isArray(v.sprints)) throw bad;
   if (!v.sprints.every(isSprint)) throw bad;
   for (const day of Object.values(v.days)) {
-    if (!isObj(day) || !Array.isArray(day.mits) || !Array.isArray(day.parking)) throw bad;
-    if (!day.mits.every(isTask) || !day.parking.every(isTask)) throw bad;
+    if (!isObj(day) || !Array.isArray(day.mits) || !day.mits.every(isTask)) throw bad;
+    if (day.parking !== undefined && (!Array.isArray(day.parking) || !day.parking.every(isTask))) throw bad;
   }
+  if (v.parking !== undefined && (!Array.isArray(v.parking) || !v.parking.every(isParked))) throw bad;
   // Lists added after the first release are absent from older saves.
   const lits = v.lits ?? [];
   const thinks = v.thinks ?? [];
@@ -641,7 +694,7 @@ export function parseData(raw: string): Data {
   return {
     version: 1,
     settings,
-    days: v.days as Record<string, Day>,
+    ...singleHome(v.days as Record<string, StoredDay>, v.parking as Parked[] | undefined, later as LaterItem[]),
     lits: lits as Task[],
     later: later as LaterItem[],
     // Sprints logged before energy zones existed are placed by the current

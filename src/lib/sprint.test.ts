@@ -9,6 +9,7 @@ import {
   beginThinking,
   carryOver,
   dayKey,
+  dayLog,
   dayStats,
   DEFAULT_SETTINGS,
   emptyData,
@@ -28,7 +29,6 @@ import {
   resumeTimer,
   retreat,
   saveDebrief,
-  staleParking,
   startFocus,
   startThinking,
   startTimer,
@@ -107,25 +107,42 @@ describe('most important tasks', () => {
     expect(data.days['2026-12-03']!.mits.map((m) => m.text)).toEqual(['a', 'b', 'c']);
   });
 
-  it('carries over only the unfinished tasks from the most recent earlier day', () => {
+  it('moves unfinished tasks from every earlier day into today, leaving finished ones behind', () => {
     const data = emptyData();
-    addMit(data, '2026-11-30', 'stale');
+    addMit(data, '2026-11-30', 'older');
     addMit(data, '2026-12-02', 'finished');
     addMit(data, '2026-12-02', 'unfinished');
     data.days['2026-12-02']!.mits[0]!.done = true;
+    const ids = leftovers(data, '2026-12-03').map((m) => m.id);
 
-    expect(leftovers(data, '2026-12-03')?.day).toBe('2026-12-02');
     carryOver(data, '2026-12-03');
-    expect(data.days['2026-12-03']!.mits).toMatchObject([{ text: 'unfinished', done: false }]);
-    expect(data.days['2026-12-02']!.mits).toHaveLength(2);
+    expect(data.days['2026-12-03']!.mits.map((m) => m.text)).toEqual(['older', 'unfinished']);
+    expect(data.days['2026-12-03']!.mits.map((m) => m.id)).toEqual(ids);
+    expect(data.days['2026-12-02']!.mits.map((m) => m.text)).toEqual(['finished']);
+    expect(data.days['2026-11-30']!.mits).toEqual([]);
+    expect(leftovers(data, '2026-12-03')).toEqual([]);
   });
 
-  it('offers nothing to carry over when the last day was fully finished', () => {
+  it('carries over only as many as today has room for and keeps offering the rest', () => {
     const data = emptyData();
-    addMit(data, '2026-12-01', 'old unfinished');
-    addMit(data, '2026-12-02', 'finished');
-    data.days['2026-12-02']!.mits[0]!.done = true;
-    expect(leftovers(data, '2026-12-03')).toBeNull();
+    for (const t of ['a', 'b', 'c']) addMit(data, '2026-12-02', t);
+    addMit(data, '2026-12-03', 'new today');
+    addMit(data, '2026-12-03', 'another');
+
+    carryOver(data, '2026-12-03');
+    expect(data.days['2026-12-03']!.mits.map((m) => m.text)).toEqual(['new today', 'another', 'a']);
+    expect(leftovers(data, '2026-12-03').map((m) => m.text)).toEqual(['b', 'c']);
+  });
+
+  it('never lists a carried task twice, however often carry-over runs', () => {
+    const data = emptyData();
+    addMit(data, '2026-12-02', 'essay');
+    carryOver(data, '2026-12-03');
+    carryOver(data, '2026-12-03');
+    carryOver(data, '2026-12-04');
+    const everywhere = Object.values(data.days).flatMap((d) => d.mits.map((m) => m.text));
+    expect(everywhere).toEqual(['essay']);
+    expect(data.days['2026-12-04']!.mits).toHaveLength(1);
   });
 });
 
@@ -212,7 +229,7 @@ describe('session flow', () => {
     const data = focusing();
     endFocus(data, NOON + 23 * MIN);
     expect(data.sprints[0]).toMatchObject({ focusedMs: 23 * MIN, endedAt: NOON + 23 * MIN });
-    expect(dayStats(data.sprints, '2026-12-03')).toEqual({ sprints: 1, breaks: 0, focusedMs: 23 * MIN });
+    expect(dayStats(data, '2026-12-03')).toEqual({ sprints: 1, breaks: 0, focusedMs: 23 * MIN });
   });
 
   it('adds LIT sprint time to the day\'s focus time without counting it as a sprint', () => {
@@ -222,7 +239,16 @@ describe('session flow', () => {
       { id: 'a', day: TODAY, startedAt: NOON + 60 * MIN, endedAt: NOON + 72 * MIN, finished: [] },
       { id: 'b', day: '2026-12-02', startedAt: 0, endedAt: 20 * MIN, finished: [] },
     );
-    expect(dayStats(data.sprints, TODAY, data.litSprints)).toEqual({ sprints: 1, breaks: 0, focusedMs: 62 * MIN });
+    expect(dayStats(data, TODAY)).toEqual({ sprints: 1, breaks: 0, focusedMs: 62 * MIN });
+  });
+
+  it('lists a day in the order things happened, whatever kind they were', () => {
+    const data = emptyData();
+    data.sprints.push(sprint(TODAY, { id: 's1', startedAt: NOON }), sprint(TODAY, { id: 's2', startedAt: NOON + 180 * MIN }));
+    data.litSprints.push({ id: 'l', day: TODAY, startedAt: NOON + 60 * MIN, endedAt: NOON + 70 * MIN, finished: [] });
+    data.thinks.push({ id: 't', day: TODAY, question: 'q', notes: '', startedAt: NOON + 90 * MIN, endedAt: NOON + 100 * MIN });
+    data.sprints.push(sprint('2026-12-02', { id: 'other day' }));
+    expect(dayLog(data, TODAY).map((e) => e.kind)).toEqual(['sprint', 'lits', 'think', 'sprint']);
   });
 
   it('does not count paused time as focus', () => {
@@ -258,40 +284,46 @@ describe('session flow', () => {
       saveDebrief(data, { accomplished: '', feeling: 0, improve: '' }, false, NOON + 52 * MIN);
       endBreak(data, took);
       expect(data.session).toBeNull();
-      expect(dayStats(data.sprints, '2026-12-03').breaks).toBe(took ? 1 : 0);
+      expect(dayStats(data, '2026-12-03').breaks).toBe(took ? 1 : 0);
       expect(data.days['2026-12-03']!.mits[0]!.done).toBe(false);
     }
   });
 });
 
 describe('streak', () => {
-  const GOAL = 100 * MIN;
   const two = (day: string) => [sprint(day), sprint(day)];
+  // Goal of 100 minutes: two full 50-minute sprints.
+  function logged(sprints: Sprint[]): Data {
+    const data = emptyData();
+    data.settings.dailyMinutes = 100;
+    data.sprints = sprints;
+    return data;
+  }
 
   it('counts consecutive days that reached the focus goal, through today', () => {
-    const sprints = [...two('2026-12-01'), ...two('2026-12-02'), ...two('2026-12-03')];
-    expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(3);
+    const data = logged([...two('2026-12-01'), ...two('2026-12-02'), ...two('2026-12-03')]);
+    expect(streak(data, '2026-12-03')).toBe(3);
   });
 
   it('stays alive during a day whose goal is not met yet', () => {
-    const sprints = [...two('2026-12-01'), ...two('2026-12-02'), sprint('2026-12-03')];
-    expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(2);
+    const data = logged([...two('2026-12-01'), ...two('2026-12-02'), sprint('2026-12-03')]);
+    expect(streak(data, '2026-12-03')).toBe(2);
   });
 
   it('breaks on a day that fell short of the goal', () => {
-    const sprints = [...two('2026-11-30'), sprint('2026-12-01'), ...two('2026-12-02')];
-    expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(1);
-    expect(streak(sprints, [], GOAL, '2026-12-05')).toBe(0);
+    const data = logged([...two('2026-11-30'), sprint('2026-12-01'), ...two('2026-12-02')]);
+    expect(streak(data, '2026-12-03')).toBe(1);
+    expect(streak(data, '2026-12-05')).toBe(0);
   });
 
-  it('goes by minutes: sprints stopped short and LIT sprints add up to a day that counts', () => {
-    const sprints = [
+  it('goes by minutes: short sprints and LIT sprints add up to a day that counts', () => {
+    const data = logged([
       sprint('2026-12-02', { focusedMs: 30 * MIN }),
       sprint('2026-12-02', { focusedMs: 45 * MIN }),
-    ];
-    const lits = [{ id: 'l', day: '2026-12-02', startedAt: 0, endedAt: 25 * MIN, finished: [] }];
-    expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(0);
-    expect(streak(sprints, lits, GOAL, '2026-12-03')).toBe(1);
+    ]);
+    expect(streak(data, '2026-12-03')).toBe(0);
+    data.litSprints.push({ id: 'l', day: '2026-12-02', startedAt: 0, endedAt: 25 * MIN, finished: [] });
+    expect(streak(data, '2026-12-03')).toBe(1);
   });
 });
 
@@ -367,7 +399,8 @@ describe('parseData', () => {
       session: null,
     };
     const parsed = parseData(JSON.stringify(legacy));
-    expect(parsed).toMatchObject({ lits: [], thinks: [], thinking: null, days: legacy.days });
+    expect(parsed).toMatchObject({ lits: [], thinks: [], thinking: null, parking: [] });
+    expect(parsed.days).toEqual({ [TODAY]: { mits: legacy.days[TODAY]!.mits } });
     expect(parsed.settings).toEqual({ ...DEFAULT_SETTINGS, focusMinutes: 45, sound: false });
     expect(parsed.sprints).toHaveLength(1);
   });
@@ -421,41 +454,42 @@ describe('energy zone on sprints', () => {
   });
 });
 
-describe('parking lot triage', () => {
+describe('parking lot', () => {
   function parked(): Data {
     const data = emptyData();
-    park(data, '2026-12-02', 'email TA');
-    park(data, '2026-12-02', 'already handled');
-    park(data, TODAY, 'look up Zeigarnik');
-    data.days['2026-12-02']!.parking[1]!.done = true;
+    park(data, 'email TA', NOON - 24 * 60 * MIN);
+    park(data, 'look up Zeigarnik', NOON);
     return data;
   }
 
-  it('surfaces only undone thoughts from earlier days as stale', () => {
-    expect(staleParking(parked(), TODAY)).toMatchObject([{ day: '2026-12-02', item: { text: 'email TA' } }]);
+  it('is one list that keeps a thought from an earlier day alongside today\'s', () => {
+    const data = parked();
+    expect(park(data, '  ', NOON)).toBe(false);
+    expect(data.parking).toMatchObject([
+      { text: 'email TA', done: false, parkedAt: NOON - 24 * 60 * MIN },
+      { text: 'look up Zeigarnik', done: false, parkedAt: NOON },
+    ]);
   });
 
   it('moves a thought to the LITs list', () => {
     const data = parked();
-    parkedToLit(data, '2026-12-02', data.days['2026-12-02']!.parking[0]!.id);
+    parkedToLit(data, data.parking[0]!.id);
     expect(data.lits).toMatchObject([{ text: 'email TA', done: false }]);
-    expect(data.days['2026-12-02']!.parking.map((p) => p.text)).toEqual(['already handled']);
+    expect(data.parking.map((p) => p.text)).toEqual(['look up Zeigarnik']);
   });
 
-  it("moves a thought to another day's tasks", () => {
+  it("moves a thought to a day's tasks", () => {
     const data = parked();
-    const id = data.days[TODAY]!.parking[0]!.id;
-    expect(parkedToMit(data, TODAY, id, '2026-12-04')).toBe(true);
+    expect(parkedToMit(data, data.parking[1]!.id, '2026-12-04')).toBe(true);
     expect(data.days['2026-12-04']!.mits).toMatchObject([{ text: 'look up Zeigarnik' }]);
-    expect(data.days[TODAY]!.parking).toEqual([]);
+    expect(data.parking.map((p) => p.text)).toEqual(['email TA']);
   });
 
   it('keeps the thought parked when the target day is already full', () => {
     const data = parked();
     for (const t of ['a', 'b', 'c']) addMit(data, '2026-12-04', t);
-    const id = data.days[TODAY]!.parking[0]!.id;
-    expect(parkedToMit(data, TODAY, id, '2026-12-04')).toBe(false);
-    expect(data.days[TODAY]!.parking).toHaveLength(1);
+    expect(parkedToMit(data, data.parking[1]!.id, '2026-12-04')).toBe(false);
+    expect(data.parking).toHaveLength(2);
     expect(data.days['2026-12-04']!.mits).toHaveLength(3);
   });
 

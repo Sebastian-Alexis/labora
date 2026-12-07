@@ -15,6 +15,7 @@
     carryOver,
     daysSince,
     dayKey,
+    dayLog,
     dayStats,
     LIT_SPRINT_MINUTES,
     laterToMit,
@@ -27,25 +28,24 @@
     parkedToLit,
     parkedToMit,
     removeTask,
-    staleParking,
     streak,
   } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
-  import type { Task } from '../lib/types';
+  import type { Parked, Task } from '../lib/types';
 
   const today = $derived(dayKey(clock.now));
   const tomorrow = $derived(addDays(today, 1));
   const mits = $derived(data.days[today]?.mits ?? []);
-  const parking = $derived(data.days[today]?.parking ?? []);
-  const sprints = $derived(data.sprints.filter((s) => s.day === today));
-  const thinks = $derived(data.thinks.filter((t) => t.day === today));
-  const litSprints = $derived(data.litSprints.filter((s) => s.day === today));
-  const stats = $derived(dayStats(data.sprints, today, data.litSprints));
+  const parking = $derived(data.parking);
+  const log = $derived(dayLog(data, today));
+  const stats = $derived(dayStats(data, today));
   const goalMs = $derived(data.settings.dailyMinutes * 60_000);
   const goalMet = $derived(stats.focusedMs >= goalMs);
-  const run = $derived(streak(data.sprints, data.litSprints, goalMs, today));
-  const carry = $derived(mits.length === 0 ? leftovers(data, today) : null);
-  const stale = $derived(staleParking(data, today));
+  const run = $derived(streak(data, today));
+  // Unfinished MITs left on earlier days. They stay on offer until each one
+  // is carried over, moved to Later, or deleted.
+  const carry = $derived(leftovers(data, today));
+  const carryFits = $derived(Math.min(carry.length, MAX_MITS - mits.length));
 
   const win = $derived(windows(data.settings.peakStart));
   const zone = $derived(zoneAt(data.settings.peakStart, clock.now));
@@ -59,7 +59,9 @@
   // The day is wrapping up once the focus goal is met or the last window has closed.
   const dayOver = $derived(goalMet || new Date(clock.now).getHours() >= win.creative[1]);
   // Until the first sprint, the task list leads the page: plan before you start.
-  const planFirst = $derived(data.settings.morningPrompt && sprints.length === 0);
+  const planFirst = $derived(data.settings.morningPrompt && stats.sprints === 0);
+  // A parked thought asks for a home once it has sat overnight, or when the day is wrapping up.
+  const needsHome = (item: Parked) => !item.done && (dayOver || daysSince(item.parkedAt, clock.now) > 0);
 
   let newMit = $state('');
   let newLit = $state('');
@@ -112,7 +114,7 @@
 
   function submitParked(e: SubmitEvent) {
     e.preventDefault();
-    if (park(data, today, newParked)) newParked = '';
+    if (park(data, newParked, Date.now())) newParked = '';
   }
 
   function submitLater(e: SubmitEvent) {
@@ -128,24 +130,28 @@
 {/snippet}
 
 <!-- A parked thought waiting for a home: small admin, real work for `target` day, the Later list, or nothing. -->
-{#snippet triageRow(day: string, item: Task, target: string, targetLabel: string)}
+{#snippet triageRow(item: Parked, target: string, targetLabel: string)}
   {@const full = (data.days[target]?.mits.length ?? 0) >= MAX_MITS}
+  {@const days = daysSince(item.parkedAt, clock.now)}
   <li class="row">
     <span class="text">{item.text}</span>
-    <button type="button" class="btn sm" title="Move to least important tasks" onclick={() => parkedToLit(data, day, item.id)}>LITs</button>
+    {#if days > 0}
+      <span class="age small num" title="How long this has been parked">{age(days)}</span>
+    {/if}
+    <button type="button" class="btn sm" title="Move to least important tasks" onclick={() => parkedToLit(data, item.id)}>LITs</button>
     <button
       type="button"
       class="btn sm"
       disabled={full}
       title={full ? `${targetLabel} already has ${MAX_MITS} tasks` : `Make it one of ${targetLabel.toLowerCase()}'s most important tasks`}
-      onclick={() => parkedToMit(data, day, item.id, target)}
+      onclick={() => parkedToMit(data, item.id, target)}
     >
       {targetLabel}
     </button>
-    <button type="button" class="btn sm" title="Important, but not yet: keep it in Later" onclick={() => parkedToLater(data, day, item.id, Date.now())}>
+    <button type="button" class="btn sm" title="Important, but not yet: keep it in Later" onclick={() => parkedToLater(data, item.id, Date.now())}>
       Later
     </button>
-    {@render removeButton(data.days[day]?.parking ?? [], item, true)}
+    {@render removeButton(data.parking, item, true)}
   </li>
 {/snippet}
 
@@ -174,7 +180,7 @@
               class="btn sm on-hover"
               class:shown={dayOver}
               title="Not today: move it to Later"
-              onclick={() => mitToLater(data, today, mit.id, Date.now())}
+              onclick={() => mitToLater(data, mit.id, Date.now())}
             >
               Later
             </button>
@@ -200,10 +206,17 @@
       {/if}
     </ul>
     {@render doneToggle('mits', tuckedAway(mits))}
-    {#if carry}
+    {#if carry.length}
       <div class="carry">
-        <button type="button" class="btn" onclick={() => carryOver(data, today)}>
-          Carry over {plural(carry.mits.length, 'unfinished task')} from {weekday(carry.day)}
+        <p class="muted small">Unfinished from earlier: {carry.map((m) => m.text).join(' · ')}</p>
+        <button
+          type="button"
+          class="btn"
+          disabled={carryFits === 0}
+          title={carryFits === 0 ? `Today already has ${MAX_MITS} tasks` : 'Move them onto today'}
+          onclick={() => carryOver(data, today)}
+        >
+          {carryFits > 0 && carryFits < carry.length ? `Carry over ${carryFits} of ${carry.length}` : `Carry over ${plural(carry.length, 'task')}`}
         </button>
         <button type="button" class="btn" title="Keep them, but not for today" onclick={() => leftoversToLater(data, today, Date.now())}>
           Move to Later
@@ -292,17 +305,6 @@
     {/if}
   </div>
 
-  {#if stale.length}
-    <section class="card">
-      <h2>Still parked from earlier</h2>
-      <ul class="rows">
-        {#each stale as { day, item } (item.id)}
-          {@render triageRow(day, item, today, 'Today')}
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
   {#if planFirst}
     {@render mitCard()}
   {/if}
@@ -323,7 +325,7 @@
         {:else}
           <p class="status num">{minutes(stats.focusedMs)} min of {span(data.settings.dailyMinutes)}</p>
           <p class="muted small num">
-            {plural(sprints.length, 'sprint')} · {plural(stats.breaks, 'brain break')}
+            {plural(stats.sprints, 'sprint')} · {plural(stats.breaks, 'brain break')}
           </p>
         {/if}
       </div>
@@ -333,7 +335,7 @@
         <button type="button" class="btn ghost" onclick={() => start(null)}>Run an extra sprint</button>
       {:else}
         <button type="button" class="btn primary lg" onclick={() => start(null)}>
-          Start sprint {sprints.length + 1}
+          Start sprint {stats.sprints + 1}
         </button>
       {/if}
       <button type="button" class="btn ghost" title="Untimed, for an open question you have no plan for yet" onclick={() => beginThinking(data)}>
@@ -399,13 +401,15 @@
 
   <section class="card">
     <h2>Parking lot</h2>
-    {#if dayOver && parking.some((p) => !p.done)}
-      <p class="muted small triage-hint">The day is wrapping up. Give each thought a home.</p>
+    {#if parking.some(needsHome)}
+      <p class="muted small triage-hint">
+        {dayOver ? 'The day is wrapping up. Give each thought a home.' : 'Some of these have waited overnight. Give each one a home.'}
+      </p>
     {/if}
     <ul class="rows">
       {#each parking.filter((p) => show.parking || onScreen(p)) as item (item.id)}
-        {#if dayOver && !item.done}
-          {@render triageRow(today, item, tomorrow, 'Tomorrow')}
+        {#if needsHome(item)}
+          {@render triageRow(item, dayOver ? tomorrow : today, dayOver ? 'Tomorrow' : 'Today')}
         {:else}
           <li class="row" class:fading={fading.includes(item.id)} out:slide={collapse}>
             <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => tick(item, v)} />
@@ -427,33 +431,31 @@
       </li>
     </ul>
     {@render doneToggle('parking', tuckedAway(parking))}
+    {#if show.parking && tuckedAway(parking)}
+      <button type="button" class="btn ghost sm done-toggle" onclick={() => (data.parking = data.parking.filter(onScreen))}>Clear done</button>
+    {/if}
   </section>
 
-  {#if sprints.length || thinks.length || litSprints.length}
+  {#if log.length}
     <section class="card">
       <h2>Today so far</h2>
       <ul class="rows">
-        {#each sprints as sprint (sprint.id)}
+        {#each log as entry (entry.kind + entry.at)}
           <li class="row log">
-            <span class="muted small num when">{timeOfDay(sprint.startedAt)}</span>
-            <span class="text">{sprint.goal}</span>
-            <span class="muted small num">
-              {minutes(sprint.focusedMs)} min{sprint.debrief?.feeling ? ` · ${FEELINGS[sprint.debrief.feeling - 1]}` : ''}
-            </span>
-          </li>
-        {/each}
-        {#each litSprints as run (run.id)}
-          <li class="row log">
-            <span class="muted small num when">{timeOfDay(run.startedAt)}</span>
-            <span class="text">LIT sprint</span>
-            <span class="muted small num">{plural(run.finished.length, 'task')} done · {minutes(run.endedAt - run.startedAt)} min</span>
-          </li>
-        {/each}
-        {#each thinks as think (think.id)}
-          <li class="row log">
-            <span class="muted small num when">{timeOfDay(think.startedAt)}</span>
-            <span class="text">{think.question}</span>
-            <span class="muted small num">think time · {minutes(think.endedAt - think.startedAt)} min</span>
+            <span class="muted small num when">{timeOfDay(entry.at)}</span>
+            {#if entry.kind === 'sprint'}
+              {@const feeling = entry.sprint.debrief?.feeling}
+              <span class="text">{entry.sprint.goal}</span>
+              <span class="muted small num">{minutes(entry.sprint.focusedMs)} min{feeling ? ` · ${FEELINGS[feeling - 1]}` : ''}</span>
+            {:else if entry.kind === 'lits'}
+              <span class="text">LIT sprint</span>
+              <span class="muted small num">
+                {plural(entry.run.finished.length, 'task')} done · {minutes(entry.run.endedAt - entry.run.startedAt)} min
+              </span>
+            {:else}
+              <span class="text">{entry.think.question}</span>
+              <span class="muted small num">think time · {minutes(entry.think.endedAt - entry.think.startedAt)} min</span>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -557,6 +559,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+    align-items: center;
     margin-top: 10px;
   }
 

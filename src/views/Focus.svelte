@@ -2,14 +2,14 @@
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
   import { minutes, plural, timeOfDay, trackTime } from '../lib/format';
-  import { dayKey, endFocus, park, remaining, togglePause } from '../lib/sprint';
+  import { endFocus, park, remaining, togglePause } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
 
   const session = $derived(data.session);
   const timer = $derived(session?.timer ?? null);
   const left = $derived(timer ? remaining(timer, clock.now) : 0);
   const paused = $derived(timer?.endsAt === null);
-  const parked = $derived((data.days[dayKey(clock.now)]?.parking ?? []).filter((p) => !p.done).length);
+  const parked = $derived(data.parking.filter((p) => !p.done).length);
 
   let thought = $state('');
   let confirming = $state(false);
@@ -25,7 +25,7 @@
 
   function submitThought(e: SubmitEvent) {
     e.preventDefault();
-    if (park(data, dayKey(Date.now()), thought)) thought = '';
+    if (park(data, thought, Date.now())) thought = '';
   }
 
   function onkeydown(e: KeyboardEvent) {

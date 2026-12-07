@@ -1,19 +1,15 @@
 <script lang="ts">
   import { FEELINGS, hours, minutes, plural, shortDate, timeOfDay, weekdayInitial } from '../lib/format';
-  import { dayKey, dayStats, lastDays, streak } from '../lib/sprint';
+  import { dayKey, dayLog, dayStats, lastDays, loggedDays, streak } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
 
   const STRIP_DAYS = 14;
 
   const today = $derived(dayKey(clock.now));
   const goalMs = $derived(data.settings.dailyMinutes * 60_000);
-  const strip = $derived(
-    lastDays(today, STRIP_DAYS).map((day) => ({ day, stats: dayStats(data.sprints, day, data.litSprints) })),
-  );
+  const strip = $derived(lastDays(today, STRIP_DAYS).map((day) => ({ day, stats: dayStats(data, day) })));
   const weekMs = $derived(strip.slice(-7).reduce((sum, d) => sum + d.stats.focusedMs, 0));
-  const days = $derived(
-    [...new Set([...data.sprints, ...data.thinks, ...data.litSprints].map((x) => x.day))].sort().reverse(),
-  );
+  const days = $derived(loggedDays(data));
 </script>
 
 <div class="stack">
@@ -24,7 +20,7 @@
   <section class="card">
     <dl class="stats">
       <div>
-        <dd class="num">{streak(data.sprints, data.litSprints, goalMs, today)}</dd>
+        <dd class="num">{streak(data, today)}</dd>
         <dt>day streak</dt>
       </div>
       <div>
@@ -48,52 +44,49 @@
   </section>
 
   {#each days as day (day)}
-    {@const stats = dayStats(data.sprints, day, data.litSprints)}
+    {@const stats = dayStats(data, day)}
     <section class="card">
       <h2 class="num">{shortDate(day)} · {plural(stats.sprints, 'sprint')} · {minutes(stats.focusedMs)} min</h2>
       <ul class="rows">
-        {#each data.sprints.filter((s) => s.day === day) as sprint (sprint.id)}
+        {#each dayLog(data, day) as entry (entry.kind + entry.at)}
           <li class="entry">
-            <div class="top">
-              <span class="goal">{sprint.goal}</span>
-              <span class="muted small num meta">
-                {timeOfDay(sprint.startedAt)} · {minutes(sprint.focusedMs)} min{sprint.zone === 'dip' ? ', in your dip' : ''}
-              </span>
-            </div>
-            {#if sprint.debrief?.accomplished}
-              <p class="detail"><span class="muted">Done:</span> {sprint.debrief.accomplished}</p>
-            {/if}
-            {#if sprint.debrief?.improve}
-              <p class="detail"><span class="muted">Next time:</span> {sprint.debrief.improve}</p>
-            {/if}
-            {#if sprint.debrief?.feeling}
-              <p class="detail"><span class="muted">Felt:</span> {FEELINGS[sprint.debrief.feeling - 1]}</p>
-            {/if}
-          </li>
-        {/each}
-        {#each data.litSprints.filter((s) => s.day === day) as run (run.id)}
-          <li class="entry">
-            <div class="top">
-              <span class="goal">LIT sprint</span>
-              <span class="muted small num meta">
-                {timeOfDay(run.startedAt)} · {minutes(run.endedAt - run.startedAt)} min · {plural(run.finished.length, 'task')} done
-              </span>
-            </div>
-            {#if run.finished.length}
-              <p class="detail">{run.finished.join(' · ')}</p>
-            {/if}
-          </li>
-        {/each}
-        {#each data.thinks.filter((t) => t.day === day) as think (think.id)}
-          <li class="entry">
-            <div class="top">
-              <span class="goal">{think.question}</span>
-              <span class="muted small num meta">
-                {timeOfDay(think.startedAt)} · think time, {minutes(think.endedAt - think.startedAt)} min
-              </span>
-            </div>
-            {#if think.notes}
-              <p class="detail notes">{think.notes}</p>
+            {#if entry.kind === 'sprint'}
+              {@const sprint = entry.sprint}
+              <div class="top">
+                <span class="goal">{sprint.goal}</span>
+                <span class="muted small num meta">
+                  {timeOfDay(entry.at)} · {minutes(sprint.focusedMs)} min{sprint.zone === 'dip' ? ', in your dip' : ''}
+                </span>
+              </div>
+              {#if sprint.debrief?.accomplished}
+                <p class="detail"><span class="muted">Done:</span> {sprint.debrief.accomplished}</p>
+              {/if}
+              {#if sprint.debrief?.improve}
+                <p class="detail"><span class="muted">Next time:</span> {sprint.debrief.improve}</p>
+              {/if}
+              {#if sprint.debrief?.feeling}
+                <p class="detail"><span class="muted">Felt:</span> {FEELINGS[sprint.debrief.feeling - 1]}</p>
+              {/if}
+            {:else if entry.kind === 'lits'}
+              <div class="top">
+                <span class="goal">LIT sprint</span>
+                <span class="muted small num meta">
+                  {timeOfDay(entry.at)} · {minutes(entry.run.endedAt - entry.run.startedAt)} min · {plural(entry.run.finished.length, 'task')} done
+                </span>
+              </div>
+              {#if entry.run.finished.length}
+                <p class="detail">{entry.run.finished.join(' · ')}</p>
+              {/if}
+            {:else}
+              <div class="top">
+                <span class="goal">{entry.think.question}</span>
+                <span class="muted small num meta">
+                  {timeOfDay(entry.at)} · think time, {minutes(entry.think.endedAt - entry.think.startedAt)} min
+                </span>
+              </div>
+              {#if entry.think.notes}
+                <p class="detail notes">{entry.think.notes}</p>
+              {/if}
             {/if}
           </li>
         {/each}

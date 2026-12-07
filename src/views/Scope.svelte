@@ -97,8 +97,23 @@
                 if (!step.text.trim()) removeTask(session.steps, step.id);
               }}
             />
+            <input
+              class="plain mins num"
+              aria-label="Minutes for: {step.text}"
+              placeholder="min"
+              inputmode="numeric"
+              maxlength="3"
+              value={step.minutes || ''}
+              oninput={(e) => {
+                const n = parseInt(e.currentTarget.value, 10);
+                step.minutes = n > 0 ? n : 0;
+              }}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+            />
             {#if step.minutes}
-              <span class="muted small num">{step.minutes} min</span>
+              <span class="muted small">min</span>
             {/if}
             <button type="button" class="icon-btn" aria-label="Remove: {step.text}" title="Remove" onclick={() => removeTask(session.steps, step.id)}>
               <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" /></svg>

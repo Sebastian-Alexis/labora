@@ -18,6 +18,7 @@ import {
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const NOON = at(2026, 12, 3);
 const TODAY = '2026-12-03';
+const task = (id: string, text: string, extra: object = {}) => ({ id, text, done: false, ...extra });
 
 describe('Later list', () => {
   it('records when an item was added and ignores blank ones', () => {
@@ -46,102 +47,122 @@ describe('Later list', () => {
 
   it('takes a parked thought off the parking lot', () => {
     const data = emptyData();
-    park(data, TODAY, 'Look into study abroad');
-    parkedToLater(data, TODAY, data.days[TODAY]!.parking[0]!.id, NOON);
-    expect(data.days[TODAY]!.parking).toEqual([]);
+    park(data, 'Look into study abroad', NOON);
+    parkedToLater(data, data.parking[0]!.id, NOON);
+    expect(data.parking).toEqual([]);
     expect(data.later).toMatchObject([{ text: 'Look into study abroad', addedAt: NOON }]);
   });
 
   it("frees the slot when one of today's MITs is put off", () => {
     const data = emptyData();
     for (const t of ['a', 'b', 'c']) addMit(data, TODAY, t);
-    mitToLater(data, TODAY, data.days[TODAY]!.mits[1]!.id, NOON);
+    mitToLater(data, data.days[TODAY]!.mits[1]!.id, NOON);
     expect(data.days[TODAY]!.mits.map((m) => m.text)).toEqual(['a', 'c']);
     expect(data.later.map((l) => l.text)).toEqual(['b']);
     expect(addMit(data, TODAY, 'd')).toBe(true);
   });
 });
 
-describe('carry-over after tasks have moved on', () => {
-  it("is not offered again once today's carried-over MITs are all put off to Later", () => {
+describe('a task lives in one place', () => {
+  it('offers nothing to carry over once carried tasks are put off to Later', () => {
     const data = emptyData();
     addMit(data, '2026-12-02', 'essay outline');
     addMit(data, '2026-12-02', 'lab report');
     carryOver(data, TODAY);
-    for (const mit of [...data.days[TODAY]!.mits]) mitToLater(data, TODAY, mit.id, NOON);
+    for (const mit of [...data.days[TODAY]!.mits]) mitToLater(data, mit.id, NOON);
 
-    expect(data.days[TODAY]!.mits).toEqual([]);
-    expect(leftovers(data, TODAY)).toBeNull();
+    expect(leftovers(data, TODAY)).toEqual([]);
     carryOver(data, TODAY);
     expect(data.days[TODAY]!.mits).toEqual([]);
     expect(data.later.map((l) => l.text)).toEqual(['essay outline', 'lab report']);
   });
 
-  it('skips a task already waiting in Later, for days saved before carry-overs were marked', () => {
+  it('moves leftovers to Later, off the days they were on, leaving finished ones', () => {
     const data = emptyData();
-    addMit(data, '2026-12-02', 'Essay outline');
-    addMit(data, '2026-12-02', 'lab report');
-    addLater(data, 'essay outline ', NOON);
-
-    expect(leftovers(data, TODAY)?.mits.map((m) => m.text)).toEqual(['lab report']);
-    carryOver(data, TODAY);
-    expect(data.days[TODAY]!.mits.map((m) => m.text)).toEqual(['lab report']);
-  });
-
-  it('is not offered again after the carried-over MITs are deleted from today', () => {
-    const data = emptyData();
-    addMit(data, '2026-12-02', 'essay outline');
-    carryOver(data, TODAY);
-    data.days[TODAY]!.mits.length = 0;
-    expect(leftovers(data, TODAY)).toBeNull();
-  });
-});
-
-describe('leftovers moved to Later', () => {
-  it('moves only the unfinished MITs and stops offering them for carry-over', () => {
-    const data = emptyData();
+    addMit(data, '2026-12-01', 'older');
     addMit(data, '2026-12-02', 'finished');
     addMit(data, '2026-12-02', 'unfinished');
     data.days['2026-12-02']!.mits[0]!.done = true;
 
     leftoversToLater(data, TODAY, NOON);
-    expect(data.later.map((l) => l.text)).toEqual(['unfinished']);
-    expect(leftovers(data, TODAY)).toBeNull();
+    expect(data.later.map((l) => l.text)).toEqual(['older', 'unfinished']);
+    expect(leftovers(data, TODAY)).toEqual([]);
+    expect(data.days['2026-12-02']!.mits.map((m) => m.text)).toEqual(['finished']);
+  });
+
+  it('keeps that arrangement across a reload', () => {
+    const data = emptyData();
+    addMit(data, '2026-12-02', 'essay');
+    addMit(data, '2026-12-02', 'lab');
     carryOver(data, TODAY);
-    expect(data.days[TODAY]).toBeUndefined();
-  });
-
-  it("does not fall back to an older day's list once the last one is dealt with", () => {
-    const data = emptyData();
-    addMit(data, '2026-12-01', 'essay outline');
-    addMit(data, '2026-12-02', 'essay outline');
-
-    leftoversToLater(data, TODAY, NOON);
-    expect(data.later).toHaveLength(1);
-    expect(leftovers(data, TODAY)).toBeNull();
-  });
-
-  it('remembers the move across a reload', () => {
-    const data = emptyData();
-    addMit(data, '2026-12-02', 'unfinished');
-    leftoversToLater(data, TODAY, NOON);
-    const reloaded = parseData(JSON.stringify(data));
-    expect(leftovers(reloaded, TODAY)).toBeNull();
-    expect(reloaded.later).toEqual(data.later);
+    mitToLater(data, data.days[TODAY]!.mits[0]!.id, NOON);
+    expect(parseData(JSON.stringify(data))).toEqual(data);
   });
 });
 
-describe('Later list in saved data', () => {
-  it('is empty for a save from before it existed', () => {
-    const { later, ...older } = emptyData();
-    expect(parseData(JSON.stringify(older)).later).toEqual([]);
+describe('saves from before each task lived in one place', () => {
+  const settings = {};
+  const old = (days: object, extra: object = {}) => parseData(JSON.stringify({ version: 1, settings, days, sprints: [], ...extra }));
+
+  it('merges the per-day parking lots into one list, dated by their day', () => {
+    const parsed = old({
+      '2026-12-01': { mits: [], parking: [task('p1', 'email TA'), task('p2', 'handled', { done: true })] },
+      [TODAY]: { mits: [], parking: [task('p3', 'look up Zeigarnik')] },
+    });
+    expect(parsed.parking.map((p) => [p.text, p.done, daysSince(p.parkedAt, NOON)])).toEqual([
+      ['email TA', false, 2],
+      ['handled', true, 2],
+      ['look up Zeigarnik', false, 0],
+    ]);
+    expect(parsed.days[TODAY]).toEqual({ mits: [] });
   });
 
-  it('rejects a malformed list', () => {
-    const base = { version: 1, days: {}, sprints: [] };
-    expect(() => parseData(JSON.stringify({ ...base, later: [{ id: 'a', text: 'no date' }] }))).toThrow(
-      'not a Labora export',
+  it('drops the copy a carry-over left behind, keeping the task where it went', () => {
+    const parsed = old({
+      '2026-12-01': { mits: [task('a1', 'Essay outline')], parking: [] },
+      '2026-12-02': { mits: [task('a2', 'essay outline'), task('b', 'never carried')], parking: [] },
+      [TODAY]: { mits: [task('a3', 'Essay outline', { done: true })], parking: [] },
+    });
+    expect(leftovers(parsed, TODAY).map((m) => m.text)).toEqual(['never carried']);
+    expect(parsed.days[TODAY]!.mits).toHaveLength(1);
+  });
+
+  it('drops copies of tasks that have since gone to Later, and ones marked as moved on', () => {
+    const parsed = old(
+      {
+        '2026-12-02': {
+          mits: [task('a', 'lab report'), task('b', 'marked', { carried: true }), task('c', 'also marked', { movedToLater: true })],
+          parking: [],
+        },
+        [TODAY]: { mits: [], parking: [] },
+      },
+      { later: [{ id: 'l', text: 'Lab report', addedAt: NOON }] },
     );
+    expect(leftovers(parsed, TODAY)).toEqual([]);
+    expect(parsed.later).toHaveLength(1);
+  });
+
+  it('never drops a finished task, or one that was simply done again on a later day', () => {
+    const parsed = old({
+      '2026-12-02': { mits: [task('a', 'review notes', { done: true })], parking: [] },
+      [TODAY]: { mits: [task('b', 'review notes')], parking: [] },
+    });
+    expect(parsed.days['2026-12-02']!.mits).toHaveLength(1);
+    expect(parsed.days[TODAY]!.mits).toHaveLength(1);
+  });
+
+  it('leaves current saves alone, even when a task and a Later item share a name', () => {
+    const data = emptyData();
+    addMit(data, '2026-12-02', 'essay');
+    addMit(data, TODAY, 'essay');
+    addLater(data, 'essay', NOON);
+    expect(parseData(JSON.stringify(data))).toEqual(data);
+  });
+
+  it('has an empty Later list when the save predates it, and rejects a malformed one', () => {
+    expect(old({}).later).toEqual([]);
+    expect(() => old({}, { later: [{ id: 'a', text: 'no date' }] })).toThrow('not a Labora export');
+    expect(() => old({}, { parking: [{ id: 'a', text: 'no date', done: false }] })).toThrow('not a Labora export');
   });
 });
 
