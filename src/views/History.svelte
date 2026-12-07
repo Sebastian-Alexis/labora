@@ -11,7 +11,6 @@
     lastDays(today, STRIP_DAYS).map((day) => ({ day, stats: dayStats(data.sprints, day, data.litSprints) })),
   );
   const weekMs = $derived(strip.slice(-7).reduce((sum, d) => sum + d.stats.focusedMs, 0));
-  const completed = $derived(data.sprints.filter((s) => s.completed).length);
   const days = $derived(
     [...new Set([...data.sprints, ...data.thinks, ...data.litSprints].map((x) => x.day))].sort().reverse(),
   );
@@ -33,8 +32,8 @@
         <dt>hours, last 7 days</dt>
       </div>
       <div>
-        <dd class="num">{completed}</dd>
-        <dt>sprints completed</dt>
+        <dd class="num">{data.sprints.length}</dd>
+        <dt>focus sprints</dt>
       </div>
     </dl>
 
@@ -58,10 +57,7 @@
             <div class="top">
               <span class="goal">{sprint.goal}</span>
               <span class="muted small num meta">
-                {timeOfDay(sprint.startedAt)} · {minutes(sprint.focusedMs)} min{sprint.completed ? '' : ', ended early'}{sprint.zone ===
-                'dip'
-                  ? ', in your dip'
-                  : ''}
+                {timeOfDay(sprint.startedAt)} · {minutes(sprint.focusedMs)} min{sprint.zone === 'dip' ? ', in your dip' : ''}
               </span>
             </div>
             {#if sprint.debrief?.accomplished}

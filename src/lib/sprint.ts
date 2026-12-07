@@ -348,17 +348,6 @@ export function togglePause(data: Data, now: number): void {
   s.timer = s.timer.endsAt === null ? resumeTimer(s.timer, now) : pauseTimer(s.timer, now);
 }
 
-const EARLY_GRACE_MS = 10 * 60_000;
-
-/**
- * Whether a sprint that stopped with `leftMs` on its timer counts toward the
- * daily goal: it ran out, or was ended in its last 10 minutes. It must also be
- * at least half done, so a short sprint can't count the moment it starts.
- */
-function counts(plannedMs: number, leftMs: number): boolean {
-  return leftMs <= EARLY_GRACE_MS && leftMs <= plannedMs / 2;
-}
-
 /**
  * Log the sprint and move to the debrief. Works both when the timer has run
  * out (possibly a while ago, if the app was closed) and when ending early.
@@ -377,7 +366,6 @@ export function endFocus(data: Data, now: number): void {
     focusedMs: s.plannedMs - left,
     startedAt: s.startedAt,
     endedAt: s.timer.endsAt !== null && left === 0 ? s.timer.endsAt : now,
-    completed: counts(s.plannedMs, left),
     debrief: null,
     tookBreak: false,
     zone: zoneAt(data.settings.peakStart, s.startedAt),
@@ -485,10 +473,10 @@ export function endLitSprint(data: Data, now: number): void {
 // ---------------------------------------------------------------- stats
 
 export interface DayStats {
-  /** Sprints that counted: see `completed` on Sprint. */
+  /** Focus sprints started that day, however long they ran. */
   sprints: number;
   breaks: number;
-  /** Time in focus sprints, including ones ended early, plus LIT sprints. */
+  /** Time in focus sprints plus LIT sprints. */
   focusedMs: number;
 }
 
@@ -496,7 +484,7 @@ export function dayStats(sprints: Sprint[], day: string, litSprints: LitSprint[]
   const stats: DayStats = { sprints: 0, breaks: 0, focusedMs: 0 };
   for (const s of sprints) {
     if (s.day !== day) continue;
-    if (s.completed) stats.sprints++;
+    stats.sprints++;
     if (s.tookBreak) stats.breaks++;
     stats.focusedMs += s.focusedMs;
   }
@@ -550,7 +538,6 @@ const isSprint = (v: unknown) =>
   typeof v.plannedMs === 'number' &&
   typeof v.startedAt === 'number' &&
   typeof v.endedAt === 'number' &&
-  typeof v.completed === 'boolean' &&
   typeof v.tookBreak === 'boolean' &&
   Array.isArray(v.steps);
 
@@ -657,12 +644,11 @@ export function parseData(raw: string): Data {
     days: v.days as Record<string, Day>,
     lits: lits as Task[],
     later: later as LaterItem[],
-    // Sprints logged before a rule or field existed are brought up to date, so
-    // history and streaks agree with how sprints are judged today. An older
-    // sprint's energy zone can only be placed by the current peak hours.
-    sprints: (v.sprints as Sprint[]).map((s) => ({
+    // Sprints logged before energy zones existed are placed by the current
+    // peak hours, the only ones known. `completed` is a retired field that
+    // older saves still carry.
+    sprints: (v.sprints as (Sprint & { completed?: boolean })[]).map(({ completed, ...s }) => ({
       ...s,
-      completed: s.completed || counts(s.plannedMs, s.plannedMs - s.focusedMs),
       zone: s.zone ?? zoneAt(settings.peakStart, s.startedAt),
     })),
     thinks: thinks as Think[],

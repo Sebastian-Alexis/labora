@@ -27,7 +27,7 @@
 {#if sprint}
   <div class="stack">
     <div>
-      <h1>{sprint.completed ? 'Sprint complete' : 'Sprint ended early'}</h1>
+      <h1>Sprint done</h1>
       <p class="lede num">
         {minutes(sprint.focusedMs)} min of focus{sprint.steps.length ? ` · ${stepsDone} of ${sprint.steps.length} steps done` : ''}. Two minutes to debrief, then a real break.
       </p>

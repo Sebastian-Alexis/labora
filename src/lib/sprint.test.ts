@@ -53,7 +53,6 @@ function sprint(day: string, over: Partial<Sprint> = {}): Sprint {
     focusedMs: 50 * MIN,
     startedAt: 0,
     endedAt: 0,
-    completed: true,
     debrief: null,
     tookBreak: false,
     ...over,
@@ -202,7 +201,6 @@ describe('session flow', () => {
       {
         day: '2026-12-03',
         goal: 'Ch. 5 definitions',
-        completed: true,
         focusedMs: 50 * MIN,
         endedAt: NOON + 50 * MIN,
         steps: [{ text: 'recall', done: true }],
@@ -210,36 +208,11 @@ describe('session flow', () => {
     ]);
   });
 
-  it('records an early end as partial focus that does not count as a completed sprint', () => {
+  it('logs a sprint finished by hand with the time actually focused', () => {
     const data = focusing();
     endFocus(data, NOON + 23 * MIN);
-    expect(data.sprints[0]).toMatchObject({ completed: false, focusedMs: 23 * MIN, endedAt: NOON + 23 * MIN });
-    expect(dayStats(data.sprints, '2026-12-03')).toEqual({ sprints: 0, breaks: 0, focusedMs: 23 * MIN });
-  });
-
-  it('counts a sprint ended within its last 10 minutes, with only the time actually focused', () => {
-    const data = focusing();
-    endFocus(data, NOON + 40 * MIN);
-    expect(data.sprints[0]).toMatchObject({ completed: true, focusedMs: 40 * MIN, endedAt: NOON + 40 * MIN });
-    expect(dayStats(data.sprints, TODAY).sprints).toBe(1);
-  });
-
-  it('does not count a sprint ended with more than 10 minutes left', () => {
-    const data = focusing();
-    endFocus(data, NOON + 39 * MIN);
-    expect(data.sprints[0]!.completed).toBe(false);
-  });
-
-  it('does not count a short sprint ended before its halfway point', () => {
-    const data = emptyData();
-    data.settings.focusMinutes = 15;
-    beginSession(data, null);
-    data.session!.goal = 'quick one';
-    advance(data, TODAY);
-    advance(data, TODAY);
-    startFocus(data, NOON);
-    endFocus(data, NOON + 6 * MIN);
-    expect(data.sprints[0]!.completed).toBe(false);
+    expect(data.sprints[0]).toMatchObject({ focusedMs: 23 * MIN, endedAt: NOON + 23 * MIN });
+    expect(dayStats(data.sprints, '2026-12-03')).toEqual({ sprints: 1, breaks: 0, focusedMs: 23 * MIN });
   });
 
   it('adds LIT sprint time to the day\'s focus time without counting it as a sprint', () => {
@@ -313,8 +286,8 @@ describe('streak', () => {
 
   it('goes by minutes: sprints stopped short and LIT sprints add up to a day that counts', () => {
     const sprints = [
-      sprint('2026-12-02', { completed: false, focusedMs: 30 * MIN }),
-      sprint('2026-12-02', { completed: false, focusedMs: 45 * MIN }),
+      sprint('2026-12-02', { focusedMs: 30 * MIN }),
+      sprint('2026-12-02', { focusedMs: 45 * MIN }),
     ];
     const lits = [{ id: 'l', day: '2026-12-02', startedAt: 0, endedAt: 25 * MIN, finished: [] }];
     expect(streak(sprints, [], GOAL, '2026-12-03')).toBe(0);
@@ -365,21 +338,11 @@ describe('parseData', () => {
     expect(parseData(JSON.stringify(data)).session?.phase).toBe('break');
   });
 
-  it('re-judges stored sprints by the current rule for what counts, never downgrading one', () => {
-    const stored = [
-      sprint(TODAY, { id: 'near', completed: false, focusedMs: 41 * MIN }),
-      sprint(TODAY, { id: 'far', completed: false, focusedMs: 23 * MIN }),
-      sprint(TODAY, { id: 'full', completed: true, focusedMs: 50 * MIN }),
-      sprint(TODAY, { id: 'odd', completed: true, focusedMs: 5 * MIN }),
-    ];
+  it('drops the retired completed flag that older saves carry on each sprint', () => {
+    const stored = [{ ...sprint(TODAY, { id: 'old', focusedMs: 41 * MIN }), completed: false }];
     const parsed = parseData(JSON.stringify({ version: 1, days: {}, sprints: stored }));
-    expect(parsed.sprints.map((s) => [s.id, s.completed])).toEqual([
-      ['near', true],
-      ['far', false],
-      ['full', true],
-      ['odd', true],
-    ]);
-    expect(dayStats(parsed.sprints, TODAY).sprints).toBe(3);
+    expect(parsed.sprints[0]).not.toHaveProperty('completed');
+    expect(parsed.sprints[0]).toMatchObject({ id: 'old', focusedMs: 41 * MIN });
   });
 
   it('places sprints logged before energy zones existed, keeping any zone already recorded', () => {
@@ -432,7 +395,7 @@ describe('group end time', () => {
     expect(groupEnd('soon', NOON)).toBeNull();
   });
 
-  it('runs the sprint exactly until the shared end and counts it as complete', () => {
+  it('runs the sprint exactly until the shared end', () => {
     const data = emptyData();
     beginSession(data, null);
     data.session!.goal = 'group work';
@@ -442,7 +405,7 @@ describe('group end time', () => {
     startFocus(data, NOON + 2 * MIN, end);
     expect(remaining(data.session!.timer!, NOON + 10 * MIN)).toBe(30 * MIN);
     endFocus(data, end);
-    expect(data.sprints[0]).toMatchObject({ completed: true, focusedMs: 38 * MIN, endedAt: end });
+    expect(data.sprints[0]).toMatchObject({ focusedMs: 38 * MIN, endedAt: end });
   });
 });
 

@@ -438,9 +438,7 @@
             <span class="muted small num when">{timeOfDay(sprint.startedAt)}</span>
             <span class="text">{sprint.goal}</span>
             <span class="muted small num">
-              {minutes(sprint.focusedMs)} min{sprint.completed ? '' : ', ended early'}{sprint.debrief?.feeling
-                ? ` · ${FEELINGS[sprint.debrief.feeling - 1]}`
-                : ''}
+              {minutes(sprint.focusedMs)} min{sprint.debrief?.feeling ? ` · ${FEELINGS[sprint.debrief.feeling - 1]}` : ''}
             </span>
           </li>
         {/each}
