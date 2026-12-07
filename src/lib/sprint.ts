@@ -249,6 +249,8 @@ export function beginSession(data: Data, mit: Task | null): void {
     startedAt: null,
     plannedMs: 0,
     targetMs: 0,
+    seenAt: null,
+    away: null,
     sprintId: null,
   };
 }
@@ -356,6 +358,8 @@ export function startFocus(data: Data, now: number, endsAt: number | null = null
   s.plannedMs = MAX_SPRINT_MS;
   s.timer = startTimer(s.plannedMs, now);
   s.startedAt = now;
+  s.seenAt = now;
+  s.away = null;
   s.phase = 'focus';
 }
 
@@ -368,6 +372,46 @@ export function togglePause(data: Data, now: number): void {
   const s = data.session;
   if (!s?.timer) return;
   s.timer = s.timer.endsAt === null ? resumeTimer(s.timer, now) : pauseTimer(s.timer, now);
+  s.seenAt = now;
+}
+
+/** A gap this long between sightings of a running sprint means the app was closed or the computer asleep. */
+export const AWAY_MS = 5 * 60_000;
+/** How often a running sprint's last-seen time is refreshed. */
+const SEEN_EVERY_MS = 15_000;
+
+/**
+ * Note that the app is open at `now`. The stopwatch runs on the wall clock,
+ * so time spent with the app closed would otherwise count as focus unasked.
+ * After such a gap the sprint keeps its time but flags it for the user to
+ * keep or drop. If the cap passed unseen, the clock stops where it was last
+ * seen instead of logging hours nobody watched.
+ */
+export function witness(data: Data, now: number): void {
+  const s = data.session;
+  if (!s || s.phase !== 'focus' || !s.timer || s.timer.endsAt === null) return;
+  const seen = s.seenAt ?? now;
+  const gap = now - seen;
+  if (gap >= AWAY_MS) {
+    if (now >= s.timer.endsAt) s.timer = { endsAt: null, remainingMs: s.timer.endsAt - seen };
+    else s.away = { since: s.away?.since ?? seen, ms: (s.away?.ms ?? 0) + gap };
+    s.seenAt = now;
+  } else if (s.seenAt === null || gap >= SEEN_EVERY_MS) {
+    s.seenAt = now;
+  }
+}
+
+/** Answer the away question: keep the flagged time as focus, or take it off the stopwatch. */
+export function resolveAway(data: Data, counted: boolean): void {
+  const s = data.session;
+  if (!s?.away || !s.timer) return;
+  if (!counted) {
+    s.timer =
+      s.timer.endsAt === null
+        ? { endsAt: null, remainingMs: s.timer.remainingMs + s.away.ms }
+        : { endsAt: s.timer.endsAt + s.away.ms, remainingMs: s.timer.remainingMs };
+  }
+  s.away = null;
 }
 
 /**
@@ -692,6 +736,8 @@ function restoreSession(v: unknown): Session {
     ...s,
     taskIds: Array.isArray(s.taskIds) ? s.taskIds.filter((id) => typeof id === 'string') : mitId ? [mitId] : [],
     targetMs: Number.isFinite(s.targetMs) ? s.targetMs : s.plannedMs,
+    seenAt: Number.isFinite(s.seenAt) ? s.seenAt : null,
+    away: s.away && Number.isFinite(s.away.since) && Number.isFinite(s.away.ms) ? s.away : null,
   };
 }
 

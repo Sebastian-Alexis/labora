@@ -36,6 +36,9 @@ import {
   startThinking,
   startTimer,
   toggleTask,
+  resolveAway,
+  witness,
+  AWAY_MS,
   streak,
   togglePause,
 } from './sprint';
@@ -348,6 +351,55 @@ describe('session flow', () => {
       expect(dayStats(data, '2026-12-03').breaks).toBe(took ? 1 : 0);
       expect(data.days['2026-12-03']!.mits[0]!.done).toBe(false);
     }
+  });
+});
+
+describe('time while the app was not open', () => {
+  it('does nothing while the app keeps being seen', () => {
+    const data = focusing();
+    for (let m = 1; m <= 30; m++) witness(data, NOON + m * MIN);
+    expect(data.session!.away).toBeNull();
+    expect(elapsed(data.session!, NOON + 30 * MIN)).toBe(30 * MIN);
+  });
+
+  it('flags a gap, keeps the time when told to, and takes it off when not', () => {
+    for (const counted of [true, false]) {
+      const data = focusing();
+      for (let m = 1; m <= 10; m++) witness(data, NOON + m * MIN);
+      witness(data, NOON + 52 * MIN);
+      expect(data.session!.away).toEqual({ since: NOON + 10 * MIN, ms: 42 * MIN });
+      expect(elapsed(data.session!, NOON + 52 * MIN)).toBe(52 * MIN);
+
+      resolveAway(data, counted);
+      expect(data.session!.away).toBeNull();
+      expect(elapsed(data.session!, NOON + 60 * MIN)).toBe(counted ? 60 * MIN : 18 * MIN);
+    }
+  });
+
+  it('adds up two gaps left unanswered', () => {
+    const data = focusing();
+    witness(data, NOON + 20 * MIN);
+    witness(data, NOON + 21 * MIN);
+    witness(data, NOON + 40 * MIN);
+    expect(data.session!.away).toEqual({ since: NOON, ms: 39 * MIN });
+  });
+
+  it('stops the clock where it was last seen when the cap passed with the app closed', () => {
+    const data = focusing();
+    witness(data, NOON + 25 * MIN);
+    witness(data, NOON + 20 * 60 * MIN);
+    expect(data.session!.timer!.endsAt).toBeNull();
+    expect(elapsed(data.session!, NOON + 20 * 60 * MIN)).toBe(25 * MIN);
+    expect(data.session!.phase).toBe('focus');
+  });
+
+  it('does not treat a pause as time away', () => {
+    const data = focusing();
+    togglePause(data, NOON + 10 * MIN);
+    witness(data, NOON + 50 * MIN);
+    togglePause(data, NOON + 50 * MIN);
+    witness(data, NOON + 50 * MIN + AWAY_MS - 1);
+    expect(data.session!.away).toBeNull();
   });
 });
 

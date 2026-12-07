@@ -84,6 +84,10 @@ export interface Session {
   plannedMs: number;
   /** How long the sprint aims to run. Reaching it is a cue, not a stop. */
   targetMs: number;
+  /** When the app was last seen open with this sprint running. */
+  seenAt: number | null;
+  /** Time that passed with the app closed or asleep, awaiting a keep-or-drop answer. */
+  away: { since: number; ms: number } | null;
   /** Set once focus ends and the sprint is logged. */
   sprintId: string | null;
 }

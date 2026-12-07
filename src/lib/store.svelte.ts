@@ -1,4 +1,4 @@
-import { emptyData, parseData } from './sprint';
+import { emptyData, parseData, witness } from './sprint';
 import type { Data } from './types';
 
 /** Anything in progress is tied to the moment it was running; a backup carries finished work only. */
@@ -22,6 +22,9 @@ export const data: Data = $state(load());
 
 /** Wall-clock time, refreshed four times a second. */
 export const clock = $state({ now: Date.now() });
+
+// Before anything reads the stopwatch, account for time the app was not open.
+witness(data, clock.now);
 
 export function replaceData(next: Data): void {
   Object.assign(data, next);
@@ -53,5 +56,7 @@ window.addEventListener('storage', (e) => {
 
 const ticker = new Worker(new URL('./ticker.ts', import.meta.url), { type: 'module' });
 ticker.onmessage = () => {
-  clock.now = Date.now();
+  const now = Date.now();
+  witness(data, now);
+  clock.now = now;
 };

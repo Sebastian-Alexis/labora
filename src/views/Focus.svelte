@@ -2,7 +2,7 @@
   import Check from '../components/Check.svelte';
   import Ring from '../components/Ring.svelte';
   import { minutes, plural, timeOfDay, trackTime } from '../lib/format';
-  import { elapsed, endFocus, park, sessionTasks, togglePause } from '../lib/sprint';
+  import { elapsed, endFocus, park, resolveAway, sessionTasks, togglePause } from '../lib/sprint';
   import { clock, data } from '../lib/store.svelte';
 
   const session = $derived(data.session);
@@ -43,6 +43,18 @@
 {#if session && timer}
   <div class="stack focus">
     <p class="goal">{session.goal}</p>
+
+    {#if session.away}
+      <div class="note warn away" role="alert">
+        <p class="num">
+          Labora was closed or asleep for {minutes(session.away.ms)} min, from {timeOfDay(session.away.since)}. Were you working?
+        </p>
+        <div class="away-actions">
+          <button type="button" class="btn sm" onclick={() => resolveAway(data, true)}>Yes, count it</button>
+          <button type="button" class="btn sm" onclick={() => resolveAway(data, false)}>No, take it off</button>
+        </div>
+      </div>
+    {/if}
 
     <Ring progress={Math.min(1, spent / target)} size={290} stroke={9}>
       <!-- A stopwatch: it counts up until the sprint is finished by hand. -->
@@ -108,6 +120,20 @@
   .focus {
     align-items: center;
     gap: 22px;
+  }
+
+  .away {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .away-actions {
+    display: flex;
+    gap: 6px;
   }
 
   .task {
