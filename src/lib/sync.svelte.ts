@@ -36,15 +36,19 @@ const mine = () => canonical(shared($state.snapshot(data) as Data));
 /**
  * Chrome treats a tailnet address as the local network and asks before a
  * public site may reach it. A refusal looks like any other network failure,
- * so ask the browser directly. Browsers without that permission say no.
+ * so ask the browser directly. The permission has had two names; the first
+ * one the browser knows is the one it enforces. Browsers that know neither
+ * don't block.
  */
 async function blockedByBrowser(): Promise<boolean> {
-  try {
-    const status = await navigator.permissions.query({ name: 'local-network-access' as PermissionName });
-    return status.state === 'denied';
-  } catch {
-    return false;
+  for (const name of ['local-network', 'local-network-access']) {
+    try {
+      return (await navigator.permissions.query({ name: name as PermissionName })).state === 'denied';
+    } catch {
+      // Not a permission this browser has.
+    }
   }
+  return false;
 }
 
 export async function syncNow(): Promise<void> {
