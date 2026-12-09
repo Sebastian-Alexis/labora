@@ -30,9 +30,31 @@ History shows your streak, past debriefs, and think-time notes.
 
 ## Data
 
-Everything is stored in the browser's `localStorage`. There is no account and no server. Settings has export and import for backups or moving to another browser.
+Everything is stored in the browser's `localStorage`. There is no account. Settings has export and import for a backup file.
 
-The focus album is stored separately in the browser's IndexedDB. The files are never uploaded and are not included in the backup.
+The app protects that data in three ways:
+
+- **Daily backups in the browser.** One for each of the last 7 days. If the saved data can't be read or comes back empty, the newest backup is restored on its own, and the unreadable copy is kept for download.
+- **Merging, never replacing.** Whatever arrives from another window, a backup, an imported file or the sync server is merged in: history is a union, and the task lists and settings go to whichever copy changed them last. An empty copy can't wipe a full one.
+- **A format number.** A window still running an older version refuses to touch data saved by a newer one and asks to be reloaded.
+
+The focus album is stored separately in the browser's IndexedDB. The files are never uploaded and are not included in backups or sync.
+
+## Sync
+
+Optional. A small server keeps one merged copy on a computer you own, and each browser you connect shares it.
+
+```sh
+bun server/sync.ts                                   # listens on 127.0.0.1:8793
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8793
+```
+
+The sync address is `https://<machine>.<tailnet>.ts.net:8444/<token>`, where the token is in `~/.local/share/labora-sync/token`. Paste it into Settings, Sync in each browser. Browsers must be on the same tailnet; when the server can't be reached, changes stay in the browser and sync later.
+
+- Data lives in `~/.local/share/labora-sync/data.json`, with one snapshot per day (90 kept) and a copy from before any erase in `snapshots/`.
+- `server/labora-sync.service` is a systemd user unit for running it at boot.
+- The server runs the app's own merge code from this checkout. Restart it after pulling a change that raises `FORMAT` in `src/lib/sprint.ts`; until then it answers newer browsers with 409 and they keep working locally.
+- Only requests from the site's origin are answered (`LABORA_SYNC_ORIGINS` to change it).
 
 ## Install as an app
 

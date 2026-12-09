@@ -145,6 +145,12 @@ export interface Settings {
 
 export interface Data {
   version: 1;
+  /** Shape of this data. Code refuses to touch data in a newer format than it knows. */
+  format: number;
+  /** When the task lists, and when the settings, were last changed. The newest copy of each wins a merge. */
+  stamps: { board: number; settings: number };
+  /** When everything was last erased. Log entries from before it are dropped in a merge. */
+  resetAt: number;
   settings: Settings;
   days: Record<string, Day>;
   /** Least Important Tasks: small admin that carries over until done. */

@@ -4,10 +4,11 @@
   import { chime, notificationsSupported, primeAudio } from '../lib/alert';
   import { sprintBlocksIcs } from '../lib/calendar';
   import { CHRONOTYPES, windows } from '../lib/energy';
-  import { hourLabel, hourSpan, span } from '../lib/format';
+  import { hourLabel, hourSpan, span, timeOfDay } from '../lib/format';
   import { player, removeAlbum, setAlbum } from '../lib/album.svelte';
-  import { dayKey, emptyData, LIMITS } from '../lib/sprint';
-  import { data, exportJson, importJson, replaceData } from '../lib/store.svelte';
+  import { dayKey, LIMITS } from '../lib/sprint';
+  import { data, eraseAll, exportJson, importJson, rescued } from '../lib/store.svelte';
+  import { connect, sync, syncNow } from '../lib/sync.svelte';
 
   const win = $derived(windows(data.settings.peakStart));
   const asMinutes = (v: number) => `${v} min`;
@@ -53,9 +54,12 @@
   }
 
   function erase() {
-    replaceData(emptyData());
+    eraseAll();
     erasing = false;
   }
+
+  let address = $state('');
+  const unreadable = rescued();
 </script>
 
 <div class="stack">
@@ -177,10 +181,52 @@
   </section>
 
   <section class="card">
+    <h2>Sync</h2>
+    <p class="muted small about">
+      Keeps a copy of your history and tasks on a computer you run, and shares it between your browsers. This browser needs
+      to be on the same Tailscale network as that computer.
+    </p>
+    {#if sync.url}
+      <div class="setting">
+        <span class="num">
+          {#if sync.problem}
+            Not syncing
+          {:else if sync.at}
+            Synced at {timeOfDay(sync.at)}
+          {:else}
+            Connecting…
+          {/if}
+        </span>
+        <div class="inline">
+          <button type="button" class="btn" disabled={sync.busy} onclick={syncNow}>Sync now</button>
+          <button type="button" class="btn" onclick={() => connect('')}>Disconnect</button>
+        </div>
+      </div>
+      {#if sync.problem}
+        <p class="error small" role="alert">{sync.problem}</p>
+      {/if}
+    {:else}
+      <form
+        class="setting"
+        onsubmit={(e) => {
+          e.preventDefault();
+          connect(address);
+        }}
+      >
+        <input class="field" aria-label="Sync address" placeholder="Paste the sync address" bind:value={address} />
+        <button type="submit" class="btn" disabled={!address.trim()}>Connect</button>
+      </form>
+    {/if}
+  </section>
+
+  <section class="card">
     <h2>Data</h2>
-    <p class="muted small about">Everything lives in this browser only. Export a backup if the history matters to you.</p>
+    <p class="muted small about">
+      Saved in this browser, with a backup kept for each of the last 7 days{sync.url ? ', and on your sync server' : ''}. Export
+      a file if you want a copy elsewhere.
+    </p>
     <div class="setting">
-      <span>Backup</span>
+      <span>Backup file</span>
       <div class="inline">
         <button type="button" class="btn" onclick={() => download(`labora-${dayKey(Date.now())}.json`, 'application/json', exportJson())}>Export</button>
         <button type="button" class="btn" onclick={() => picker.click()}>Import</button>
@@ -190,8 +236,20 @@
     {#if importError}
       <p class="error small" role="alert">{importError}</p>
     {/if}
+    {#if unreadable.length}
+      <div class="setting">
+        <span>Saved data that couldn't be read</span>
+        <div class="inline">
+          {#each unreadable as copy (copy.name)}
+            <button type="button" class="btn" title={copy.name} onclick={() => download(`labora-unreadable-${copy.name}.json`, 'application/json', copy.text)}>
+              Download
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <div class="setting">
-      <span>Erase all data</span>
+      <span>Erase all data{sync.url ? ', here and on the sync server' : ''}</span>
       <div class="inline">
         {#if erasing}
           <button type="button" class="btn" onclick={() => (erasing = false)}>Cancel</button>

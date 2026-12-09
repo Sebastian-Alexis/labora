@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p server",
+    "sync-server": "bun server/sync.ts",
     "test": "vitest run",
     "deploy": "npm run build && wrangler deploy"
   },

@@ -4,7 +4,9 @@
   import { chime, notify, primeAudio } from './lib/alert';
   import { countdown, trackTime } from './lib/format';
   import { elapsed, endFocus, endLitSprint, remaining } from './lib/sprint';
-  import { clock, data } from './lib/store.svelte';
+  import { clock, data, health } from './lib/store.svelte';
+  // Loaded here so syncing starts with the app, not when Settings is opened.
+  import './lib/sync.svelte';
   import type { Phase } from './lib/types';
   import Break from './views/Break.svelte';
   import Breathe from './views/Breathe.svelte';
@@ -35,6 +37,23 @@
   ];
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
+
+  /** Fetch the newest version of the app, give it a moment to take over, then reload into it. */
+  async function update() {
+    try {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      await registration?.update();
+      const incoming = registration?.installing ?? registration?.waiting;
+      if (incoming) {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        incoming.addEventListener('statechange', () => incoming.state === 'activated' && resolve());
+        setTimeout(resolve, 8000);
+        await promise;
+      }
+    } finally {
+      location.reload();
+    }
+  }
 
   let tab = $state<Tab>('today');
   const phase = $derived(data.session?.phase ?? null);
@@ -116,6 +135,23 @@
     {/if}
   </header>
 
+  {#each health.notices as notice, i (notice)}
+    <p class="note notice" role="status">
+      <span>{notice}</span>
+      <button type="button" class="btn ghost sm" onclick={() => health.notices.splice(i, 1)}>Dismiss</button>
+    </p>
+  {/each}
+
+  {#if health.outdated}
+    <section class="card stack outdated" role="alert">
+      <h1>Reload to update</h1>
+      <p class="lede">
+        Your saved data comes from a newer version of Labora than the one running in this window. To keep it safe, nothing
+        can be changed here until this window is on the new version.
+      </p>
+      <div><button type="button" class="btn primary" onclick={update}>Reload</button></div>
+    </section>
+  {:else}
   <main class="stage">
     {#key view}
       <section class="view" in:fly={{ y: 10, duration: 320 * motion, delay: 110 * motion }} out:fade={{ duration: 110 * motion }}>
@@ -145,6 +181,7 @@
       </section>
     {/key}
   </main>
+  {/if}
 </div>
 
 <Player />
@@ -233,6 +270,18 @@
   .trail span.on {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+
+  .notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .outdated {
+    padding: 24px;
   }
 
   /* Outgoing and incoming views share one grid cell so they cross-fade in place. */

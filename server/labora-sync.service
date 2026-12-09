@@ -1,0 +1,11 @@
+[Unit]
+Description=Labora sync server
+After=network.target
+
+[Service]
+ExecStart=%h/.bun/bin/bun %h/Programming/labora/server/sync.ts
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

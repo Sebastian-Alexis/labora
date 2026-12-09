@@ -1,4 +1,5 @@
 import { CHRONOTYPES, zoneAt } from './energy';
+import { boardEmpty, canonical } from './merge';
 import type {
   Data,
   Day,
@@ -42,9 +43,22 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.6,
 };
 
+/**
+ * The data format this code reads and writes. Raise it whenever older code
+ * could no longer read what newer code saves: older code then leaves the data
+ * alone instead of failing on it and starting over empty.
+ */
+export const FORMAT = 2;
+
+/** The data was saved by a newer version of the app than this code. */
+export class NewerFormat extends Error {}
+
 export function emptyData(): Data {
   return {
     version: 1,
+    format: FORMAT,
+    stamps: { board: 0, settings: 0 },
+    resetAt: 0,
     settings: { ...DEFAULT_SETTINGS },
     days: {},
     lits: [],
@@ -750,6 +764,9 @@ export function parseData(raw: string): Data {
     throw new Error('That file is not valid JSON.');
   }
   const bad = new Error('That file is not a Labora export.');
+  if (isObj(v) && typeof v.format === 'number' && v.format > FORMAT) {
+    throw new NewerFormat('That data was saved by a newer version of Labora.');
+  }
   if (!isObj(v) || v.version !== 1 || !isObj(v.days) || !Array.isArray(v.sprints)) throw bad;
   if (!v.sprints.every(isSprint)) throw bad;
   for (const day of Object.values(v.days)) {
@@ -780,8 +797,11 @@ export function parseData(raw: string): Data {
         ? stored.volume
         : DEFAULT_SETTINGS.volume,
   };
-  return {
+  const parsed: Data = {
     version: 1,
+    format: FORMAT,
+    stamps: { board: 0, settings: 0 },
+    resetAt: typeof v.resetAt === 'number' && Number.isFinite(v.resetAt) ? v.resetAt : 0,
     settings,
     ...singleHome(v.days as Record<string, StoredDay>, v.parking as Parked[] | undefined, later as LaterItem[]),
     lits: lits as Task[],
@@ -800,4 +820,14 @@ export function parseData(raw: string): Data {
     thinking: isThinking(v.thinking) ? (v.thinking as unknown as Thinking) : null,
     litSprint: isLitSession(v.litSprint) ? (v.litSprint as unknown as LitSession) : null,
   };
+  // Saves from before changes were time-stamped: content ranks above nothing
+  // at all, and below any change made since.
+  parsed.stamps =
+    isObj(v.stamps) && Number.isFinite(v.stamps.board) && Number.isFinite(v.stamps.settings)
+      ? { board: v.stamps.board as number, settings: v.stamps.settings as number }
+      : {
+          board: boardEmpty(parsed) ? 0 : 1,
+          settings: canonical(settings) === canonical(DEFAULT_SETTINGS) ? 0 : 1,
+        };
+  return parsed;
 }
