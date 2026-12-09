@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p server",
     "sync-server": "bun server/sync.ts",
+    "sync-install": "bun build server/sync.ts --target=bun --outfile \"$HOME/.local/share/labora-sync/server.js\" && systemctl --user restart labora-sync.service",
     "test": "vitest run",
     "deploy": "npm run build && wrangler deploy"
   },

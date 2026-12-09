@@ -45,15 +45,15 @@ The focus album is stored separately in the browser's IndexedDB. The files are n
 Optional. A small server keeps one merged copy on a computer you own, and each browser you connect shares it.
 
 ```sh
-bun server/sync.ts                                   # listens on 127.0.0.1:8793
+bun server/sync.ts                                   # try it: listens on 127.0.0.1:8793
 sudo tailscale serve --bg --https=8444 http://127.0.0.1:8793
 ```
 
 The sync address is `https://<machine>.<tailnet>.ts.net:8444/<token>`, where the token is in `~/.local/share/labora-sync/token`. Paste it into Settings, Sync in each browser. Browsers must be on the same tailnet; when the server can't be reached, changes stay in the browser and sync later.
 
 - Data lives in `~/.local/share/labora-sync/data.json`, with one snapshot per day (90 kept) and a copy from before any erase in `snapshots/`.
-- `server/labora-sync.service` is a systemd user unit for running it at boot.
-- The server runs the app's own merge code from this checkout. Restart it after pulling a change that raises `FORMAT` in `src/lib/sprint.ts`; until then it answers newer browsers with 409 and they keep working locally.
+- To run it at boot, copy `server/labora-sync.service` to `~/.config/systemd/user/`, enable it, and run `npm run sync-install`. That builds the server into one file next to the data and restarts the service, so the running server doesn't depend on this checkout.
+- The server contains the app's own merge code. Run `npm run sync-install` again after a change that raises `FORMAT` in `src/lib/sprint.ts`; until then it answers newer browsers with 409 and they keep working locally.
 - Only requests from the site's origin are answered (`LABORA_SYNC_ORIGINS` to change it).
 
 ## Install as an app

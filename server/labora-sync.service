@@ -3,7 +3,8 @@ Description=Labora sync server
 After=network.target
 
 [Service]
-ExecStart=%h/.bun/bin/bun %h/Programming/labora/server/sync.ts
+# A built copy, so work in the repository can't take the server down.
+ExecStart=%h/.bun/bin/bun %h/.local/share/labora-sync/server.js
 Restart=on-failure
 RestartSec=5
 
