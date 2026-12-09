@@ -33,6 +33,20 @@ let unsettled = 0;
 
 const mine = () => canonical(shared($state.snapshot(data) as Data));
 
+/**
+ * Chrome treats a tailnet address as the local network and asks before a
+ * public site may reach it. A refusal looks like any other network failure,
+ * so ask the browser directly. Browsers without that permission say no.
+ */
+async function blockedByBrowser(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions.query({ name: 'local-network-access' as PermissionName });
+    return status.state === 'denied';
+  } catch {
+    return false;
+  }
+}
+
 export async function syncNow(): Promise<void> {
   if (!sync.url || sync.busy || health.outdated) return;
   clearTimeout(timer);
@@ -60,12 +74,13 @@ export async function syncNow(): Promise<void> {
   } catch (e) {
     if (e instanceof NewerFormat) health.outdated = true;
     // fetch reports an unreachable server as a TypeError and a timeout as a DOMException.
-    sync.problem =
-      e instanceof TypeError || e instanceof DOMException
-        ? "Can't reach the sync server. Your changes are safe in this browser and will sync when it is reachable."
-        : e instanceof Error
-          ? e.message
-          : 'Sync failed.';
+    if (e instanceof TypeError || e instanceof DOMException) {
+      sync.problem = (await blockedByBrowser())
+        ? 'This browser is blocking Labora from reaching your sync server. In the site settings for this page, allow access to devices on your local network, then press Sync now.'
+        : "Can't reach the sync server. Your changes are safe in this browser and will sync when it is reachable. If the browser asks to let this site reach devices on your local network, allow it.";
+    } else {
+      sync.problem = e instanceof Error ? e.message : 'Sync failed.';
+    }
   } finally {
     sync.busy = false;
   }
