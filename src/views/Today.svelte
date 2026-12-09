@@ -129,32 +129,6 @@
   </button>
 {/snippet}
 
-<!-- A parked thought waiting for a home: small admin, real work for `target` day, the Later list, or nothing. -->
-{#snippet triageRow(item: Parked, target: string, targetLabel: string)}
-  {@const full = (data.days[target]?.mits.length ?? 0) >= MAX_MITS}
-  {@const days = daysSince(item.parkedAt, clock.now)}
-  <li class="row">
-    <span class="text">{item.text}</span>
-    {#if days > 0}
-      <span class="age small num" title="How long this has been parked">{age(days)}</span>
-    {/if}
-    <button type="button" class="btn sm" title="Move to least important tasks" onclick={() => parkedToLit(data, item.id)}>LITs</button>
-    <button
-      type="button"
-      class="btn sm"
-      disabled={full}
-      title={full ? `${targetLabel} already has ${MAX_MITS} tasks` : `Make it one of ${targetLabel.toLowerCase()}'s most important tasks`}
-      onclick={() => parkedToMit(data, item.id, target)}
-    >
-      {targetLabel}
-    </button>
-    <button type="button" class="btn sm" title="Important, but not yet: keep it in Later" onclick={() => parkedToLater(data, item.id, Date.now())}>
-      Later
-    </button>
-    {@render removeButton(data.parking, item, true)}
-  </li>
-{/snippet}
-
 {#snippet mitCard()}
   <section class="card">
     <h2>{planFirst && mits.length === 0 ? "Start here: today's most important tasks" : 'Most important tasks'}</h2>
@@ -408,15 +382,35 @@
     {/if}
     <ul class="rows">
       {#each parking.filter((p) => show.parking || onScreen(p)) as item (item.id)}
-        {#if needsHome(item)}
-          {@render triageRow(item, dayOver ? tomorrow : today, dayOver ? 'Tomorrow' : 'Today')}
-        {:else}
-          <li class="row" class:fading={fading.includes(item.id)} out:slide={collapse}>
-            <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => tick(item, v)} />
-            <span class="text" class:struck={item.done}>{item.text}</span>
-            {@render removeButton(parking, item)}
-          </li>
-        {/if}
+        {@const days = daysSince(item.parkedAt, clock.now)}
+        {@const target = dayOver ? tomorrow : today}
+        {@const full = (data.days[target]?.mits.length ?? 0) >= MAX_MITS}
+        <li class="row" class:fading={fading.includes(item.id)} out:slide={collapse}>
+          <Check checked={item.done} label="Dealt with: {item.text}" onchange={(v) => tick(item, v)} />
+          <span class="text" class:struck={item.done}>{item.text}</span>
+          {#if !item.done}
+            {#if days > 0}
+              <span class="age small num" title="How long this has been parked">{age(days)}</span>
+            {/if}
+            <!-- Every open thought can be moved to where it belongs: small admin, real work, or the Later list. -->
+            <button type="button" class="btn sm" title="Move to least important tasks" onclick={() => parkedToLit(data, item.id)}>LIT</button>
+            <button
+              type="button"
+              class="btn sm"
+              disabled={full}
+              title={full
+                ? `${dayOver ? 'Tomorrow' : 'Today'} already has ${MAX_MITS} most important tasks`
+                : `Make it one of ${dayOver ? "tomorrow's" : "today's"} most important tasks`}
+              onclick={() => parkedToMit(data, item.id, target)}
+            >
+              {dayOver ? 'MIT tomorrow' : 'MIT'}
+            </button>
+            <button type="button" class="btn sm" title="Important, but not yet: keep it in Later" onclick={() => parkedToLater(data, item.id, Date.now())}>
+              Later
+            </button>
+          {/if}
+          {@render removeButton(parking, item, needsHome(item))}
+        </li>
       {/each}
       <li class="row">
         <span class="plus" aria-hidden="true">+</span>
