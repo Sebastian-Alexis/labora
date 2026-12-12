@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { albumOrder, isAudio, savedPosition, trackTitle } from './tracks';
+import { albumOrder, isAudio, repeatedTitles, savedPosition, trackTitle } from './tracks';
 
 const named = (...names: string[]) => names.map((name) => ({ name }));
 
@@ -56,6 +56,13 @@ describe('savedPosition', () => {
     expect(savedPosition('{"index":1,"time":-3}', 12)).toBeNull();
     expect(savedPosition('{"index":"1","time":3}', 12)).toBeNull();
     expect(savedPosition('{"index":0,"time":0}', 0)).toBeNull();
+  });
+});
+
+describe('repeatedTitles', () => {
+  it('names each title loaded more than once, ignoring case, and nothing else', () => {
+    expect(repeatedTitles(['Alpha', 'alpha', 'Beta', 'Gamma', 'Gamma', 'Gamma'])).toEqual(['Alpha', 'Gamma']);
+    expect(repeatedTitles(['Alpha', 'Beta'])).toEqual([]);
   });
 });
 

@@ -6,6 +6,7 @@
   import { CHRONOTYPES, windows } from '../lib/energy';
   import { hourLabel, hourSpan, span, timeOfDay } from '../lib/format';
   import { player, removeAlbum, setAlbum } from '../lib/album.svelte';
+  import { repeatedTitles } from '../lib/tracks';
   import { dayKey, LIMITS } from '../lib/sprint';
   import { data, eraseAll, exportJson, importJson, rescued } from '../lib/store.svelte';
   import { connect, sync, syncNow } from '../lib/sync.svelte';
@@ -19,6 +20,8 @@
   let picker: HTMLInputElement;
   let albumPicker: HTMLInputElement;
   let albumError = $state('');
+  let showTracks = $state(false);
+  const repeats = $derived(repeatedTitles(player.titles));
 
   async function chooseAlbum() {
     const files = [...(albumPicker.files ?? [])];
@@ -145,6 +148,24 @@
     </div>
     {#if albumError}
       <p class="error small" role="alert">{albumError}</p>
+    {/if}
+    {#if repeats.length}
+      <p class="note warn" role="alert">
+        These were loaded more than once, so they play more than once: {repeats.join(' · ')}. Replace the album with one
+        copy of each file.
+      </p>
+    {/if}
+    {#if player.titles.length}
+      <button type="button" class="btn ghost sm" aria-expanded={showTracks} onclick={() => (showTracks = !showTracks)}>
+        {showTracks ? 'Hide' : 'Show'} track order
+      </button>
+      {#if showTracks}
+        <ol class="tracks small">
+          {#each player.titles as title, i (i)}
+            <li class:playing={i === player.index} class:repeat={repeats.some((r) => r.toLowerCase() === title.trim().toLowerCase())}>{title}</li>
+          {/each}
+        </ol>
+      {/if}
     {/if}
   </section>
 
@@ -303,6 +324,23 @@
     padding: 0 4px;
     text-align: center;
     text-wrap: balance;
+  }
+
+  .tracks {
+    margin: 8px 0 0;
+    padding-left: 28px;
+    color: var(--muted);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .tracks .playing {
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  .tracks .repeat {
+    color: var(--accent);
   }
 
   .segments {

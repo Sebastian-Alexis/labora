@@ -35,6 +35,14 @@ export function savedPosition(raw: string | null, trackCount: number): Position 
   return valid ? { index: index as number, time: time as number } : null;
 }
 
+/** Titles that appear more than once in the album, each listed once, in album order. */
+export function repeatedTitles(titles: string[]): string[] {
+  const key = (t: string) => t.trim().toLowerCase();
+  const counts = new Map<string, number>();
+  for (const t of titles) counts.set(key(t), (counts.get(key(t)) ?? 0) + 1);
+  return titles.filter((t, i) => counts.get(key(t))! > 1 && titles.findIndex((x) => key(x) === key(t)) === i);
+}
+
 /** A display title from a file name: no extension, no leading track or disc number. */
 export function trackTitle(fileName: string): string {
   const base = fileName.replace(AUDIO_EXTENSION, '');
